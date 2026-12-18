@@ -37,3 +37,31 @@ build_nyc_transportation_api: ## Build NYC Transportation API
 
 .PHONY: build_all
 build_all: build_citibike build_taxi build_airflow build_nyc_transportation_api ## Build all Docker images (warning: takes long!)
+
+# ======================== Demo: collect rides, export them and build the published page ========================
+
+MINUTES ?= 240
+
+.PHONY: demo_up
+demo_up: ## Build and start the twelve services (first start: about 15 minutes of imports)
+	docker compose up -d --build
+
+.PHONY: demo_wait
+demo_wait: ## Wait until the taxi and Citi Bike databases are imported
+	bash scripts/wait_for_sources.sh
+
+.PHONY: demo_collect
+demo_collect: ## Let the DAG collect rides for MINUTES minutes (default 240) and show progress
+	bash scripts/collect.sh $(MINUTES)
+
+.PHONY: demo_export
+demo_export: ## Export the collected rides to results/<run>.json
+	python3 scripts/export_results.py
+
+.PHONY: site
+site: ## Build the published page in _site/ from site/ and results/
+	python3 scripts/build_site.py
+
+.PHONY: site_preview
+site_preview: site ## Build the published page and serve it on http://localhost:8000
+	python3 -m http.server --directory _site 8000

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Taxi ou Citi Bike : lequel est le plus rapide à New York ?</title>
+  <meta name="description" content="Résultats d'un pipeline Apache Airflow qui compare les temps de trajet en taxi et en Citi Bike entre les quartiers de New York, à partir de données de 2019 rejouées.">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="page-header">
+    <div class="wrap">
+      <p class="kicker">Projet d'apprentissage · Apache Airflow · Docker Compose</p>
+      <h1>Taxi ou Citi Bike : lequel est le plus rapide à New York ?</h1>
+      <p class="lead">
+        Un pipeline Airflow collecte toutes les 15 minutes des trajets de taxis jaunes et de vélos
+        Citi Bike, les situe dans les zones de taxi de la ville et compare les temps moyens entre
+        deux zones, selon le jour et la tranche horaire. Cette page publie les résultats des
+        collectes.
+      </p>
+      <p class="links">
+        <a href="https://github.com/fkdia23/airflow-nyc-transportation-pipeline">Code source sur GitHub</a>
+        <a href="https://fkdia23.github.io/">Portfolio de Franklin KANA NGUEDIA</a>
+      </p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <p id="status" class="status" role="status">Chargement des résultats…</p>
+
+    <section aria-labelledby="results-title" id="results" hidden>
+      <h2 id="results-title">Résultats</h2>
+
+      <form id="filters" class="filters" aria-label="Filtres">
+        <label>Jour
+          <select name="weekday">
+            <option value="">Tous</option>
+            <option value="1">Lundi</option>
+            <option value="2">Mardi</option>
+            <option value="3">Mercredi</option>
+            <option value="4">Jeudi</option>
+            <option value="5">Vendredi</option>
+            <option value="6">Samedi</option>
+            <option value="0">Dimanche</option>
+          </select>
+        </label>
+        <label>Tranche horaire
+          <select name="timeGroup">
+            <option value="">Toutes</option>
+          </select>
+        </label>
+        <label>Arrondissement de départ
+          <select name="borough">
+            <option value="">Tous</option>
+          </select>
+        </label>
+        <label>Trajets minimum par mode
+          <select name="minTrips">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="5">5</option>
+            <option value="10">10</option>
+          </select>
+        </label>
+        <label class="search">Zone
+          <input type="search" name="query" placeholder="Ex. Midtown, Williamsburg" autocomplete="off">
+        </label>
+      </form>
+
+      <div class="tiles" id="tiles"></div>
+
+      <figure class="card chart" aria-labelledby="chart-title">
+        <figcaption>
+          <h3 id="chart-title">Le mode le plus rapide, par tranche horaire</h3>
+          <p class="note">Part des combinaisons trajet, jour et tranche où chaque mode a le temps moyen le plus court.</p>
+          <ul class="legend" aria-label="Légende">
+            <li><span class="swatch swatch-bike" aria-hidden="true"></span>Citi Bike plus rapide</li>
+            <li><span class="swatch swatch-taxi" aria-hidden="true"></span>Taxi plus rapide</li>
+          </ul>
+        </figcaption>
+        <div id="chart" class="bars"></div>
+      </figure>
+
+      <div class="card">
+        <div class="table-head">
+          <h3>Détail des combinaisons</h3>
+          <p id="table-count" class="note"></p>
+        </div>
+        <div class="table-scroll">
+          <table id="table">
+            <thead>
+              <tr>
+                <th scope="col" data-sort="start" aria-sort="ascending"><button type="button">Départ</button></th>
+                <th scope="col" data-sort="end"><button type="button">Arrivée</button></th>
+                <th scope="col" data-sort="weekday"><button type="button">Jour</button></th>
+                <th scope="col" data-sort="timeGroup"><button type="button">Tranche</button></th>
+                <th scope="col" data-sort="bike" class="num"><button type="button">Citi Bike</button></th>
+                <th scope="col" data-sort="taxi" class="num"><button type="button">Taxi</button></th>
+                <th scope="col" data-sort="gap"><button type="button">Plus rapide</button></th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p id="table-empty" class="empty" hidden>Aucune combinaison ne correspond à ces filtres.</p>
+        <button type="button" id="more" class="more" hidden>Afficher 50 lignes de plus</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="how-title">
+      <h2 id="how-title">D'où viennent ces chiffres</h2>
+      <ol class="steps">
+        <li><strong>Simulation du temps réel.</strong> Deux sources rejouent des trajets réels de 2019
+          comme s'ils venaient de se terminer : un serveur de fichiers pour les taxis, une API
+          Flask pour Citi Bike.</li>
+        <li><strong>Pipeline Airflow.</strong> Toutes les 15 minutes, le DAG collecte les nouveaux
+          trajets, les dépose dans un data lake MinIO, calcule les durées et les zones, puis les
+          charge dans PostgreSQL.</li>
+        <li><strong>Collecte automatisée.</strong> Plusieurs fois par semaine, GitHub Actions lance les
+          douze services Docker pendant quelques heures, exporte les trajets collectés et
+          republie cette page. Une collecte peut aussi être lancée à la main dans GitHub Codespaces.</li>
+        <li><strong>Comparaison.</strong> Les collectes sont additionnées. Pour chaque trajet entre
+          deux zones, chaque jour et chaque tranche horaire, la page compare le temps moyen des
+          deux modes, lorsque les deux ont été observés.</li>
+      </ol>
+
+      <figure class="card figure">
+        <img src="img/architecture-fonctionnelle.svg" width="1280" height="780" loading="lazy"
+             alt="Architecture fonctionnelle : les données ouvertes taxi et Citi Bike alimentent deux sources simulées. Airflow collecte, transforme et charge les trajets via un data lake MinIO, puis la base de résultats alimente la page de comparaison. Docker Compose sert de socle à l'ensemble.">
+        <figcaption>Architecture fonctionnelle du pipeline.</figcaption>
+      </figure>
+      <figure class="card figure">
+        <img src="img/dag-nyc.svg" width="1330" height="432" loading="lazy"
+             alt="DAG nyc_dag : deux branches indépendantes, Citi Bike et taxi, composées chacune des tâches collecter, transformer et charger.">
+        <figcaption>Le DAG <code>nyc_dag</code>, exécuté toutes les 15 minutes.</figcaption>
+      </figure>
+    </section>
+
+    <section aria-labelledby="runs-title" id="runs-section" hidden>
+      <h2 id="runs-title">Historique des collectes</h2>
+      <div class="card table-scroll">
+        <table id="runs">
+          <thead>
+            <tr>
+              <th scope="col">Début</th>
+              <th scope="col">Fin</th>
+              <th scope="col">Lancée depuis</th>
+              <th scope="col" class="num">Exécutions du DAG</th>
+              <th scope="col" class="num">Trajets Citi Bike</th>
+              <th scope="col" class="num">Trajets taxi</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="limits-title">
+      <h2 id="limits-title">À lire avant d'interpréter</h2>
+      <ul class="limits">
+        <li><strong>Démonstration, pas étude de mobilité.</strong> Les moyennes reposent sur un
+          échantillon d'environ un trajet sur huit, et sur les seules heures pendant lesquelles le
+          pipeline a tourné. Une moyenne calculée sur un ou deux trajets reste fragile : le filtre
+          « Trajets minimum par mode » permet de les écarter.</li>
+        <li><strong>Données de 2019.</strong> Les trajets sont ceux de 2019, rejoués à la même date
+          de l'année en cours. Le jour affiché est celui du trajet d'origine, et les tranches
+          horaires suivent l'heure locale de New York.</li>
+        <li><strong>Durées aberrantes écartées.</strong> Les trajets de moins d'une minute ou de
+          plus de trois heures ne sont pas comptés.</li>
+        <li><strong>Couverture.</strong> Seules les zones qui contiennent une station Citi Bike
+          peuvent apparaître, surtout à Manhattan et à Brooklyn.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="page-footer">
+    <div class="wrap">
+      <p>
+        Code adapté du chapitre 14 du livre
+        <a href="https://www.manning.com/books/data-pipelines-with-apache-airflow"><cite>Data Pipelines with Apache Airflow</cite></a>
+        (Bas Harenslak et Julian de Ruiter, Manning), d'après l'analyse
+        <a href="https://toddwschneider.com/posts/taxi-vs-citi-bike-nyc">Taxi vs. Citi Bike in NYC</a>
+        de Todd Schneider.
+      </p>
+      <p>
+        Données : <a href="https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page">NYC TLC Trip Record Data</a>
+        et <a href="https://citibikenyc.com/system-data">Citi Bike System Data</a>.
+        <span id="generated"></span>
+      </p>
+    </div>
+  </footer>
+
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+</body>
+</html>

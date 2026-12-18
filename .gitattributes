@@ -1,0 +1,2 @@
+# Les scripts s'exécutent dans des conteneurs Linux : fins de ligne Unix, même depuis Windows
+*.sh text eol=lf
