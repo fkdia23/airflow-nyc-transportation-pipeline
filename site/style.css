@@ -189,6 +189,7 @@ td.num { white-space: nowrap; }
 }
 
 /* Explications */
+.prose { max-width: 75ch; margin: 0 0 16px; }
 .steps, .limits { max-width: 75ch; padding-left: 22px; }
 .steps li, .limits li { margin-bottom: 10px; }
 .figure img { display: block; width: 100%; height: auto; border-radius: 6px; background: #ffffff; }
