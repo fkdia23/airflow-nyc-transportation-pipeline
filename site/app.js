@@ -75,6 +75,8 @@ function buildRows(data, zones) {
     const [startName, startBorough] = zone(start);
     const [endName, endBorough] = zone(end);
     return {
+      start,
+      end,
       startName,
       startBorough,
       endName,
@@ -377,6 +379,21 @@ async function main() {
   $("#results").hidden = false;
   setupControls(runs);
   render(runs);
+
+  // Utilisé par la carte (map.js) pour relier une zone à ses comparaisons
+  const involves = (id) => (row) => row.start === id || row.end === id;
+  window.nycResults = {
+    count: (id) => state.rows.filter(involves(id)).length,
+    show: (id) => {
+      const form = $("#filters");
+      form.reset();
+      form.elements.query.value = (zones[id] || [""])[0];
+      state.filters = { weekday: "", timeGroup: "", borough: "", minTrips: 1, query: form.elements.query.value };
+      state.limit = PAGE_SIZE;
+      render(runs);
+      $("#table-title").scrollIntoView({ block: "start" });
+    },
+  };
 }
 
 main();

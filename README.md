@@ -101,6 +101,10 @@ en vert.
 
 ![Carte des zones de taxi de New York. 96 zones sur 263 contiennent une station Citi Bike : 58 sur 69 à Manhattan, 29 sur 61 à Brooklyn, 9 sur 69 dans le Queens et aucune dans le Bronx, à Staten Island ou à Newark.](docs/couverture-zones.png)
 
+Cette carte existe aussi en [version interactive](https://fkdia23.github.io/airflow-nyc-transportation-pipeline/#coverage-title) :
+survol des zones et des stations, zoom, recherche d'une zone et lien vers ses résultats. Ses données
+sont préparées par [scripts/build_map_data.py](scripts/build_map_data.py).
+
 ## Ce que Docker apporte ici
 
 C'est l'intérêt principal de ce chapitre : **douze services** démarrent ensemble à partir d'un
