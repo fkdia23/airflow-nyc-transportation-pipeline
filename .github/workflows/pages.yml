@@ -1,0 +1,48 @@
+# Assemble la page de résultats (site/ + results/) et la publie sur GitHub Pages.
+# Lancé à chaque modification de la page ou des résultats, et par collect.yml après une collecte.
+name: Publier la page de résultats
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "results/**"
+      - "docs/**"
+      - "scripts/build_site.py"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Dernière version de main, y compris les résultats que collect.yml vient d'enregistrer
+          ref: main
+      - name: Assembler la page
+        run: python3 scripts/build_site.py
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

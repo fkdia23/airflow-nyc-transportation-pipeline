@@ -1,0 +1,22 @@
+// Environnement GitHub Codespaces : Docker, Python et une machine assez grande pour les douze
+// services (environ 13 Go de mémoire et 12 Go de disque). Voir la section Codespaces du README.
+{
+  "name": "Pipeline Airflow : taxi ou Citi Bike",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "hostRequirements": {
+    "cpus": 4,
+    "memory": "16gb",
+    "storage": "32gb"
+  },
+  "forwardPorts": [8083, 8080, 8000],
+  "portsAttributes": {
+    "8083": { "label": "Page de résultats (Flask)" },
+    "8080": { "label": "Airflow (admin / admin)" },
+    "8000": { "label": "Aperçu de la page publiée" }
+  },
+  "otherPortsAttributes": { "onAutoForward": "ignore" },
+  "postAttachCommand": "echo 'Démarrage : make demo_up, puis make demo_wait. Aide : make help.'"
+}

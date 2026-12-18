@@ -26,3 +26,7 @@ webserver_config.py
 .idea/
 .DS_Store
 Thumbs.db
+
+# Page assemblée par scripts/build_site.py
+_site/
+airflow-logs/

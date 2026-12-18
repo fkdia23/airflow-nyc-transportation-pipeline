@@ -18,6 +18,9 @@ donnée, quel mode de transport est le plus rapide ?
 Un pipeline Airflow collecte les trajets toutes les 15 minutes, les transforme et les charge dans
 une base de résultats. Une page web affiche ensuite la comparaison.
 
+**Résultats en ligne :** [fkdia23.github.io/airflow-nyc-transportation-pipeline](https://fkdia23.github.io/airflow-nyc-transportation-pipeline/),
+mis à jour automatiquement par GitHub Actions.
+
 **Stack :** Apache Airflow, Docker Compose, PostgreSQL, MinIO, DuckDB, pandas, GeoPandas, PyArrow,
 Flask et nginx.
 
@@ -29,6 +32,8 @@ Flask et nginx.
 - [Comment la comparaison est calculée](#comment-la-comparaison-est-calculée)
 - [Ce que Docker apporte ici](#ce-que-docker-apporte-ici)
 - [Lancer le projet en local](#lancer-le-projet-en-local)
+- [Lancer le projet dans GitHub Codespaces](#lancer-le-projet-dans-github-codespaces)
+- [Résultats publiés : GitHub Actions et GitHub Pages](#résultats-publiés--github-actions-et-github-pages)
 - [État du projet](#état-du-projet)
 - [Adaptations par rapport au livre](#adaptations-par-rapport-au-livre)
 - [Structure du dépôt](#structure-du-dépôt)
@@ -156,6 +161,64 @@ des volumes anonymes : elles seront téléchargées de nouveau au prochain déma
 est quitté, seuls `webserver` et `scheduler` repartent seuls. Les autres se relancent avec
 `docker compose start`.
 
+La base taxi importe le mois en cours de 2019 et ses deux voisins, car la source taxi ne publie que
+les trajets de la date du jour. Pour une démonstration qui dure plusieurs semaines, la variable
+`TAXI_MONTHS` fixe la liste des mois, par exemple `TAXI_MONTHS="01 02 03 11" docker compose up -d`.
+
+## Lancer le projet dans GitHub Codespaces
+
+Le dossier [.devcontainer/](.devcontainer/devcontainer.json) décrit un Codespace prêt à l'emploi :
+Docker, Python et une machine de 4 cœurs et 16 Go de mémoire, la plus petite qui suffise.
+
+1. Sur la page du dépôt, choisir **Code**, puis **Codespaces** et **Create codespace on main**.
+2. Dans le terminal du Codespace :
+
+   ```bash
+   make demo_up                  # construit et démarre les douze services
+   make demo_wait                # attend la fin des imports, environ 15 minutes
+   make demo_collect MINUTES=120 # laisse le DAG collecter et affiche l'avancement
+   make demo_export              # écrit les trajets collectés dans results/
+   make site_preview             # aperçu de la page publiée sur le port 8000
+   ```
+
+3. L'onglet **Ports** donne accès à Airflow (8080) et à la page Flask (8083). Ces adresses ne
+   sont visibles que par vous, tant que vous ne les rendez pas publiques.
+4. Pour publier la collecte, enregistrer le fichier de `results/` et le pousser sur `main` :
+   GitHub Pages se met à jour automatiquement.
+
+Un compte GitHub gratuit dispose de 120 heures-cœurs de Codespaces par mois, soit 30 heures sur
+cette machine, et de 15 Go de stockage. Le Codespace s'arrête après 30 minutes d'inactivité par
+défaut : pour une longue collecte, allonger ce délai dans les paramètres Codespaces de GitHub. Le
+projet occupe environ 12 Go : supprimer le Codespace une fois la collecte exportée.
+
+## Résultats publiés : GitHub Actions et GitHub Pages
+
+La [page de résultats](https://fkdia23.github.io/airflow-nyc-transportation-pipeline/) est statique :
+GitHub Pages ne peut pas faire tourner Airflow. Deux workflows l'alimentent.
+
+- **[collect.yml](.github/workflows/collect.yml) :** trois fois par semaine, ou à la demande depuis
+  l'onglet **Actions**, une machine GitHub de 4 processeurs et 16 Go démarre les douze services,
+  laisse le DAG collecter pendant 4 heures, exporte les trajets dans `results/`, enregistre ce
+  fichier dans le dépôt, puis lance la publication. Les créneaux sont choisis pour couvrir des
+  tranches horaires différentes.
+- **[pages.yml](.github/workflows/pages.yml) :** assemble la page avec
+  [scripts/build_site.py](scripts/build_site.py) et la publie. Il se lance aussi à chaque
+  modification de `site/` ou de `results/` sur `main`.
+
+Chaque fichier de `results/` correspond à une collecte : pour chaque mode, trajet, jour et tranche
+horaire, il garde le nombre de trajets et la somme des durées. La page additionne toutes les
+collectes avant de calculer les moyennes, qui restent donc exactes. Par rapport à la page Flask,
+deux choix diffèrent :
+
+- **Trajets écartés :** les trajets de moins d'une minute ou de plus de trois heures ne sont pas
+  comptés.
+- **Jour de la semaine :** c'est celui du trajet d'origine en 2019, et non celui de la date
+  rejouée. Le 18 décembre 2019 était un mercredi, le 18 décembre 2026 est un vendredi : le trafic
+  observé est celui d'un mercredi.
+
+Pour lancer une collecte à la main : onglet **Actions**, workflow **Collecter les trajets et
+publier**, bouton **Run workflow**, puis indiquer une durée en minutes (300 au plus).
+
 ## État du projet
 
 Dernier essai réalisé le 5 novembre 2026. Cet essai s'est arrêté avant l'affichage de la première
@@ -173,16 +236,13 @@ ligne de comparaison.
 
 ### Limites connues
 
-- **Collecte et export simultanés :** le DAG et l'export des CSV taxi démarrent à la même minute.
-  La collecte peut donc ne trouver aucun nouveau fichier (`No objects to concatenate`). L'erreur
-  `No columns to parse from file` indique un fichier vide, probablement copié avant la fin de son
-  écriture. Un CSV déjà copié n'est jamais retraité : si l'étape suivante échoue, ses trajets sont
-  perdus. Décaler le DAG de quelques minutes, par exemple avec `5-59/15 * * * *`, devrait corriger
-  ce point.
-- **Mois couverts côté taxi :** seuls janvier, février, mars et novembre 2019 sont importés. Les
-  autres mois de l'année, la source taxi ne publie aucun trajet. Il faut ajouter les fichiers
-  manquants dans [services/taxi_db/postgres-init.sh](services/taxi_db/postgres-init.sh), puis
-  recréer le service `taxi_db`.
+- **Collecte et export simultanés :** lors de l'essai, le DAG et l'export des CSV taxi démarraient
+  à la même minute, d'où les erreurs `No objects to concatenate` et `No columns to parse from file`.
+  Le DAG tourne désormais 5 minutes après l'export (`5-59/15 * * * *`). Un CSV déjà copié n'est
+  toujours jamais retraité : si l'étape suivante échoue, ses trajets sont perdus.
+- **Mois couverts côté taxi :** seuls janvier, février, mars et novembre 2019 étaient importés, et la
+  source taxi ne publiait rien les autres mois. La base importe désormais le mois en cours et ses
+  deux voisins (voir [Lancer le projet en local](#lancer-le-projet-en-local)).
 - **Couverture géographique :** la comparaison ne concerne que les 96 zones qui contiennent une
   station Citi Bike en 2019.
 - **Portée des moyennes :** elles reposent sur un échantillon et sur les seuls trajets collectés
@@ -204,13 +264,20 @@ Plusieurs ressources utilisées par le code d'origine ont changé ou disparu.
 | Zones de taxi | L'URL a changé et le fichier `.shp` est dans un sous-dossier | Le DAG lit la nouvelle adresse avec `zip+https` |
 | Images MinIO | Les dépôts `minio/minio` et `minio/mc` sont introuvables sur Docker Hub | Les images `rancher/minio-minio` et `bitnamilegacy/minio-client` les remplacent |
 | Export taxi au démarrage | Une parenthèse en trop figurait dans la requête | Le script est corrigé |
+| Horaire du DAG | Il démarrait à la même minute que l'export taxi | Il tourne 5 minutes après |
+| Mois importés côté taxi | Une liste fixe de mois laissait la source vide le reste de l'année | Le mois en cours et ses voisins sont importés |
 
 ## Structure du dépôt
 
 ```text
 .
+├── .devcontainer/                # Configuration GitHub Codespaces
+├── .github/workflows/            # Collecte automatisée et publication sur GitHub Pages
 ├── dags/nyc_dag.py               # Définition du pipeline
 ├── docs/                         # Schémas et carte de ce README
+├── results/                      # Trajets exportés, un fichier par collecte
+├── scripts/                      # Attente des imports, collecte, export, assemblage de la page
+├── site/                         # Page de résultats publiée sur GitHub Pages
 ├── services/
 │   ├── airflow/                  # Image Airflow et dépendances
 │   ├── citibike_api/             # Source simulée Citi Bike
