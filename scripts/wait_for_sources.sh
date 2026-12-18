@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Attend la fin des imports des bases taxi et Citi Bike, environ 15 minutes au premier démarrage.
+# Attend la fin des imports des bases taxi et Citi Bike, de 5 à 15 minutes au premier démarrage.
 # Usage : scripts/wait_for_sources.sh [délai maximal en minutes, 60 par défaut]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -23,7 +23,7 @@ for service in taxi_db citibike_db; do
       docker compose logs --tail 20 "${service}"
       exit 1
     fi
-    sleep 30
+    sleep 10
   done
   echo "${service} est prêt."
 done

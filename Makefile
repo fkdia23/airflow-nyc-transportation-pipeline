@@ -40,10 +40,11 @@ build_all: build_citibike build_taxi build_airflow build_nyc_transportation_api 
 
 # ======================== Demo: collect rides, export them and build the published page ========================
 
-MINUTES ?= 60
+# Vide : la journée d'hier d'un coup. Sinon, durée d'une collecte en temps réel, en minutes
+MINUTES ?=
 
 .PHONY: demo_up
-demo_up: ## Build and start the twelve services (first start: about 15 minutes of imports)
+demo_up: ## Build and start the twelve services (first start: 5 to 15 minutes of imports)
 	docker compose up -d --build
 
 .PHONY: demo_wait
@@ -51,17 +52,12 @@ demo_wait: ## Wait until the taxi and Citi Bike databases are imported
 	bash scripts/wait_for_sources.sh
 
 .PHONY: demo_collect
-demo_collect: ## Let the DAG collect rides for MINUTES minutes (default 60) and show progress
+demo_collect: ## Collect yesterday at once and export it (or MINUTES=60 to collect in real time)
 	bash scripts/collect.sh $(MINUTES)
 
 .PHONY: demo_export
-demo_export: ## Export the collected rides to results/<run>.json
+demo_export: ## Export the rides of a real-time collection again to results/<run>.json
 	python3 scripts/export_results.py
-
-.PHONY: demo_trigger
-demo_trigger: ## Run the DAG now instead of waiting for the next quarter hour (local tests only)
-	docker compose exec -T taxi_fileserver sh -c "exec /etc/periodic/15min/get_last_hour"
-	docker compose exec -T scheduler airflow dags trigger nyc_dag
 
 .PHONY: site
 site: ## Build the published page in _site/ from site/ and results/

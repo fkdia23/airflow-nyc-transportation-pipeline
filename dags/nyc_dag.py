@@ -24,10 +24,20 @@ dag = DAG(
 )
 
 
-def _download_citi_bike_data(ts_nodash, **_):
+def _requested_day(dag_run):
+    """Return the day to collect at once, from a run triggered with {"day": "2026-12-17"}.
+
+    Scheduled runs have no such configuration: they collect the last quarter hour.
+    """
+    return (dag_run.conf or {}).get("day")
+
+
+def _download_citi_bike_data(ts_nodash, dag_run, **_):
     citibike_conn = BaseHook.get_connection(conn_id="citibike")
 
-    url = f"http://{citibike_conn.host}:{citibike_conn.port}/recent/minute/15"
+    day = _requested_day(dag_run)
+    period = f"day/{day}" if day else "recent/minute/15"
+    url = f"http://{citibike_conn.host}:{citibike_conn.port}/{period}"
     response = requests.get(
         url, auth=HTTPBasicAuth(citibike_conn.login, citibike_conn.password)
     )
@@ -46,7 +56,7 @@ download_citi_bike_data = PythonOperator(
 )
 
 
-def _download_taxi_data():
+def _download_taxi_data(dag_run, **_):
     taxi_conn = BaseHook.get_connection(conn_id="taxi")
     s3_hook = S3Hook(aws_conn_id="s3")
 
@@ -54,13 +64,23 @@ def _download_taxi_data():
     response = requests.get(url)
     files = response.json()
 
+    # The file of a whole day (taxi_fileserver/get_day.sh) is only read by the run that asks for it
+    day = _requested_day(dag_run)
+    if day:
+        filenames = [f"day-{day}.csv"]
+    else:
+        filenames = [f["name"] for f in files if not f["name"].startswith("day-")]
+
     exported_files = []
-    for filename in [f["name"] for f in files]:
+    for filename in filenames:
         response = requests.get(f"{url}/{filename}")
         s3_key = f"raw/taxi/{filename}"
         try:
             s3_hook.load_string(
-                string_data=response.text, key=s3_key, bucket_name="datalake"
+                string_data=response.text,
+                key=s3_key,
+                bucket_name="datalake",
+                replace=bool(day),
             )
             print(f"Uploaded {s3_key} to MinIO.")
             exported_files.append(s3_key)

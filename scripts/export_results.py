@@ -7,10 +7,15 @@ horaire, en gardant le nombre de trajets et la somme des durées : les fichiers 
 collectes peuvent ainsi être additionnés pour calculer des moyennes exactes
 (voir scripts/build_site.py).
 
-Une collecte correspond à une base de résultats : son identifiant est la date de la première
-exécution du DAG. Relancer l'export pendant la même collecte remplace donc le même fichier, sans
-compter deux fois les trajets.
+Deux sortes de collectes (voir scripts/collect.sh) :
+- une journée entière, chargée par une seule exécution du DAG. L'identifiant est le jour de 2019
+  rejoué : collecter de nouveau ce jour, même une autre année, remplace le même fichier ;
+- en temps réel, par les exécutions planifiées du DAG. L'identifiant est la date de la première.
+Dans les deux cas, relancer l'export remplace le même fichier, sans compter deux fois les trajets.
+
+Usage : export_results.py, ou export_results.py --day 2026-12-17 --dag-run 2026-12-18T05:25:00
 """
+import argparse
 import csv
 import io
 import json
@@ -18,7 +23,7 @@ import os
 import pathlib
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RESULTS_DIR = ROOT / "results"
@@ -37,6 +42,7 @@ TIME_GROUP_SQL = """CASE
       ELSE '22-08' END"""
 
 RIDES_SQL = """
+  SELECT * FROM (
   SELECT 'citibike' AS mode, start_location_id, end_location_id, stoptime, tripduration,
          airflow_execution_date
   FROM citi_bike_rides
@@ -44,6 +50,7 @@ RIDES_SQL = """
   SELECT 'taxi', start_location_id, end_location_id, stoptime, tripduration,
          airflow_execution_date
   FROM taxi_rides
+  ) AS all_rides
 """
 
 # Les sources rejouent les trajets de 2019 à la même date de l'année en cours : un mercredi
@@ -90,17 +97,31 @@ GROUP BY mode
 """
 
 
-def query(sql):
-    """Exécute une requête dans result_db et renvoie les lignes sous forme de dictionnaires."""
+# Exécutions lancées par l'horaire du DAG : elles seules collectent en temps réel
+SCHEDULED_RUNS_SQL = """
+SELECT to_char(execution_date AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') AS dag_run
+FROM dag_run
+WHERE dag_id = 'nyc_dag' AND run_type = 'scheduled'
+"""
+
+
+def query(sql, service="result_db", user="nyc", database="nyctransportation"):
+    """Exécute une requête et renvoie les lignes sous forme de dictionnaires."""
     command = [
-        "docker", "compose", "exec", "-T", "result_db",
-        "psql", "-U", "nyc", "-d", "nyctransportation", "-v", "ON_ERROR_STOP=1",
+        "docker", "compose", "exec", "-T", service,
+        "psql", "-U", user, "-d", database, "-v", "ON_ERROR_STOP=1",
         "-c", f"COPY ({sql}) TO STDOUT WITH CSV HEADER",
     ]
     completed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
     if completed.returncode != 0:
-        sys.exit(f"La requête sur result_db a échoué :\n{completed.stderr}")
+        sys.exit(f"La requête sur {service} a échoué :\n{completed.stderr}")
     return list(csv.DictReader(io.StringIO(completed.stdout)))
+
+
+def query_rides(sql, dag_runs):
+    """Exécute une requête limitée aux trajets chargés par ces exécutions du DAG."""
+    dates = ", ".join(f"'{dag_run}'" for dag_run in dag_runs)
+    return query(sql.replace(RIDES_SQL, f"{RIDES_SQL}  WHERE airflow_execution_date IN ({dates})\n"))
 
 
 def detect_source():
@@ -111,8 +132,23 @@ def detect_source():
     return "local"
 
 
+def parse_arguments():
+    parser = argparse.ArgumentParser(description="Exporte les trajets collectés dans results/.")
+    parser.add_argument("--day", type=date.fromisoformat, help="journée collectée d'un coup, AAAA-MM-JJ")
+    parser.add_argument("--dag-run", type=datetime.fromisoformat, help="exécution du DAG, en UTC")
+    arguments = parser.parse_args()
+    if (arguments.day is None) != (arguments.dag_run is None):
+        parser.error("--day et --dag-run vont ensemble")
+    return arguments
+
+
 def main():
-    summary = {row["mode"]: row for row in query(SUMMARY_SQL)}
+    arguments = parse_arguments()
+    if arguments.dag_run:
+        dag_runs = [arguments.dag_run.isoformat()]
+    else:
+        dag_runs = [row["dag_run"] for row in query(SCHEDULED_RUNS_SQL, "postgres", "airflow", "airflow")]
+    summary = {row["mode"]: row for row in query_rides(SUMMARY_SQL, dag_runs)} if dag_runs else {}
     if not summary:
         sys.exit(
             "Aucun trajet dans result_db : le DAG n'a encore rien chargé. "
@@ -122,7 +158,8 @@ def main():
     # Chaînes ISO 8601 de même format : l'ordre alphabétique est l'ordre chronologique
     first_dag_run = min(row["first_dag_run"] for row in summary.values())
     last_dag_run = max(row["last_dag_run"] for row in summary.values())
-    run_id = first_dag_run[:16].replace(":", "-") + "Z"  # 2026-12-18T14-05Z
+    day = arguments.day.replace(year=DATA_YEAR).isoformat() if arguments.day else None
+    run_id = day or first_dag_run[:16].replace(":", "-") + "Z"  # 2019-12-17, ou 2026-12-18T14-05Z
 
     rows = [
         [
@@ -134,7 +171,7 @@ def main():
             int(row["trips"]),
             int(row["total_seconds"]),
         ]
-        for row in query(CELLS_SQL)
+        for row in query_rides(CELLS_SQL, dag_runs)
     ]
 
     modes = {}
@@ -150,6 +187,7 @@ def main():
 
     export = {
         "run_id": run_id,
+        "day": day,
         "source": detect_source(),
         "exported_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "first_dag_run": first_dag_run,
