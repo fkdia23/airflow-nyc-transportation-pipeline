@@ -6,12 +6,15 @@
   jour et tranche horaire, la moyenne de chaque mode est la somme des durées divisée par le nombre
   de trajets ;
 - écrit _site/data/results.json, que la page charge. Seules les combinaisons observées à la fois
-  en taxi et en Citi Bike y figurent, comme sur la page Flask d'origine.
+  en taxi et en Citi Bike y figurent, comme sur la page Flask d'origine ;
+- écrit _site/data/version.json, que la page relit chaque minute pour se mettre à jour seule.
 
 Usage : python3 scripts/build_site.py, puis python3 -m http.server -d _site 8000 pour l'aperçu.
 """
+import hashlib
 import json
 import pathlib
+import re
 import shutil
 from datetime import datetime, timezone
 
@@ -30,22 +33,10 @@ DOCS_IMAGES = [
 
 
 def load_runs():
-    """Renvoie les données initiales, ou None, et les collectes dans l'ordre chronologique.
-
-    Un trajet ne doit compter qu'une fois : une journée entière remplace donc les collectes en
-    temps réel du même jour, et les données initiales remplacent les collectes de leur mois.
-    """
+    """Renvoie les données initiales, ou None, et les collectes, de la plus ancienne à la plus récente."""
     runs = [json.loads(path.read_text(encoding="utf-8")) for path in RESULTS_DIR.glob("*.json")]
     initial = next((run for run in runs if run["source"] == "initial"), None)
-    days = {run["day"][5:] for run in runs if run.get("day")}
-
-    def is_counted_elsewhere(run):
-        day = run["day"][5:] if run.get("day") else run["first_dag_run"][5:10]  # mois et jour
-        in_initial_month = initial is not None and day[:2] == initial["month"][5:]
-        return in_initial_month or (not run.get("day") and day in days)
-
-    collections = [run for run in runs if run is not initial and not is_counted_elsewhere(run)]
-    return initial, sorted(collections, key=lambda run: run["last_dag_run"])
+    return initial, sorted((run for run in runs if run is not initial), key=lambda run: run["collected_at"])
 
 
 def aggregate(runs):
@@ -75,19 +66,16 @@ def aggregate(runs):
 
 def run_summary(run):
     return {
-        "run_id": run["run_id"],
-        "day": run.get("day"),
-        "source": run["source"],
-        "first_dag_run": run["first_dag_run"],
-        "last_dag_run": run["last_dag_run"],
-        "exported_at": run["exported_at"],
+        **{key: run[key] for key in ("source", "start", "end", "collected_at")},
         "rides": {mode: info["rides_kept"] for mode, info in run["modes"].items()},
-        "dag_runs": max(info["dag_runs"] for info in run["modes"].values()),
     }
 
 
-def initial_summary(run):
-    return {"month": run["month"], "rides": {mode: info["rides_kept"] for mode, info in run["modes"].items()}}
+def add_version(page, version):
+    """Ajoute ?v=<version> aux scripts et au style : le navigateur ne garde pas ceux d'avant."""
+    html = page.read_text(encoding="utf-8")
+    html = re.sub(r'(src|href)="(\w+\.(?:js|css))"', rf'\1="\2?v={version}"', html)
+    page.write_text(html, encoding="utf-8")
 
 
 def main():
@@ -103,10 +91,11 @@ def main():
     # Les données initiales (scripts/build_initial_data.py) ne viennent pas d'une collecte d'Airflow
     initial, collections = load_runs()
     compared, unmatched = aggregate(collections + ([initial] if initial else []))
+    generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     data = {
-        "generated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "generated_at": generated_at,
         "time_groups": TIME_GROUPS,
-        "initial": initial_summary(initial) if initial else None,
+        "initial": run_summary(initial) if initial else None,
         "runs": [run_summary(run) for run in collections],
         "unmatched": unmatched,
         "columns": ["start_location_id", "end_location_id", "weekday", "time_group",
@@ -116,6 +105,11 @@ def main():
     (OUTPUT / "data" / "results.json").write_text(
         json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8"
     )
+    (OUTPUT / "data" / "version.json").write_text(json.dumps({"generated_at": generated_at}) + "\n", encoding="utf-8")
+
+    code = b"".join(path.read_bytes() for path in sorted(OUTPUT.glob("*.*s")))
+    for page in OUTPUT.glob("*.html"):
+        add_version(page, hashlib.sha256(code).hexdigest()[:8])
 
     print(f"Site assemblé dans {OUTPUT.relative_to(ROOT)} : {len(collections)} collecte(s), "
           f"{'avec' if initial else 'sans'} données initiales, "

@@ -30,3 +30,4 @@ Thumbs.db
 # Page assemblée par scripts/build_site.py
 _site/
 airflow-logs/
+sources-cache/

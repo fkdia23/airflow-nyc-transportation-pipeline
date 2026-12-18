@@ -1,53 +1,106 @@
-# Fait tourner tout le projet sur une machine GitHub (4 processeurs, 16 Go de mémoire), collecte la
-# journée de la veille avec Airflow, l'exporte dans results/, puis republie la page. Environ cinq
-# minutes, presque toutes consacrées à la construction des images et aux imports.
+# Collecte incrémentale : fait collecter à Airflow les trajets terminés depuis la dernière collecte,
+# les exporte dans results/, republie la page, puis programme la collecte suivante.
 #
-# Les sources rejouent 2019 : la journée du 17 décembre 2026 est celle du 17 décembre 2019.
+#   maintenant -> 30 min -> 1 h -> 2 h -> 3 h 30 -> 3 h 30 -> ...
+#
+# L'attente est celle d'un « environnement » GitHub (attente-30min, attente-1h...) : aucune machine
+# ne tourne pendant ce temps. Lancer une collecte à la main relance la cadence depuis le début.
+# Pour tout arrêter : désactiver ce workflow dans l'onglet Actions.
 name: Collecter les trajets et publier
+run-name: ${{ inputs.attente == 'aucune' && 'Collecte immédiate' || format('Collecte après {0}', inputs.attente) }}
 
 on:
-  schedule:
-    - cron: "17 5 * * *"  # chaque jour, plus tard si GitHub est chargé
   workflow_dispatch:
     inputs:
-      minutes:
-        description: "Vide : la journée d'hier d'un coup. Sinon, durée d'une collecte en temps réel, en minutes (300 au plus)"
-        required: false
-        default: ""
+      attente:
+        description: "Attente avant la collecte"
+        type: choice
+        default: aucune
+        options: [aucune, attente-30min, attente-1h, attente-2h, attente-3h30]
 
-concurrency:
-  group: collect
-  cancel-in-progress: false
+permissions:
+  contents: read
 
 jobs:
-  collect:
+  attendre:
+    if: inputs.attente != 'aucune'
     runs-on: ubuntu-latest
-    # Assez pour une collecte en temps réel de 300 minutes
-    timeout-minutes: 355
+    environment: ${{ inputs.attente }}
+    steps:
+      - run: echo "Attente terminée"
+
+  collect:
+    needs: attendre
+    if: ${{ !cancelled() && needs.attendre.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: collect
     permissions:
       contents: write
     env:
-      MINUTES: ${{ inputs.minutes }}
+      COMPOSE_PROJECT_NAME: nyc
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Dernière version, et non celle d'avant l'attente
+          ref: ${{ github.ref_name }}
 
-      - name: Construire et démarrer les douze services
-        run: docker compose up -d --build
+      - name: Choisir les données sources du mois
+        id: month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
 
-      - name: Attendre les imports taxi et Citi Bike
-        run: bash scripts/wait_for_sources.sh 75
+      # Le gros import (2019 entier pour Citi Bike, trois mois de taxis) n'a lieu qu'une fois par mois
+      - name: Reprendre les bases déjà importées
+        id: sources
+        uses: actions/cache@v6
+        with:
+          path: sources-cache
+          key: sources-${{ steps.month.outputs.month }}-${{ hashFiles('services/taxi_db/**', 'services/citibike_db/**') }}
+
+      - name: Construire les images
+        run: docker compose build --quiet
+
+      - name: Copier les bases dans leurs volumes
+        if: steps.sources.outputs.cache-hit == 'true'
+        run: |
+          docker compose create taxi_db citibike_db
+          for name in taxi_data citibike_data; do
+            sudo tar -xf "sources-cache/${name}.tar" -C "$(docker volume inspect -f '{{.Mountpoint}}' "nyc_${name}")"
+          done
+
+      - name: Démarrer les douze services
+        run: docker compose up -d
+
+      - name: Attendre les bases taxi et Citi Bike
+        run: bash scripts/wait_for_sources.sh 20
+
+      - name: Garder les bases pour les prochaines collectes
+        if: steps.sources.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p sources-cache
+          docker compose stop taxi_db citibike_db
+          for name in taxi_data citibike_data; do
+            sudo tar -cf "sources-cache/${name}.tar" -C "$(docker volume inspect -f '{{.Mountpoint}}' "nyc_${name}")" .
+          done
+          docker compose start taxi_db citibike_db
+          bash scripts/wait_for_sources.sh 5
 
       - name: Collecter et exporter
-        run: bash scripts/collect.sh "$MINUTES"
+        run: bash scripts/collect.sh
 
       - name: Enregistrer les résultats dans le dépôt
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add results/
+          if git diff --cached --quiet; then
+            echo "Aucun nouveau résultat"
+            exit 0
+          fi
           git commit -m "Résultats : collecte du $(date -u '+%Y-%m-%d, %H:%M UTC')"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Afficher l'état des services
         if: failure()
@@ -69,14 +122,37 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Arrêter les services
-        if: always()
-        run: docker compose down -v
-
   publish:
     needs: collect
+    if: ${{ !cancelled() && needs.collect.result == 'success' && github.ref_name == 'main' }}
     permissions:
       contents: read
       pages: write
       id-token: write
     uses: ./.github/workflows/pages.yml
+
+  # Même après un échec : la collecte suivante reprendra aussi la période manquée
+  suite:
+    needs: [collect, publish]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Programmer la collecte suivante
+        run: |
+          case "${{ inputs.attente }}" in
+            aucune)        suivante=attente-30min ;;
+            attente-30min) suivante=attente-1h ;;
+            attente-1h)    suivante=attente-2h ;;
+            *)             suivante=attente-3h30 ;;
+          esac
+          # Une seule collecte en attente à la fois
+          for id in $(gh run list --workflow collect.yml --branch "${GITHUB_REF_NAME}" --status waiting --json databaseId --jq '.[].databaseId'); do
+            gh run cancel "${id}"
+          done
+          gh workflow run collect.yml --ref "${GITHUB_REF_NAME}" -f attente="${suivante}"
+          echo "Prochaine collecte : ${suivante}"

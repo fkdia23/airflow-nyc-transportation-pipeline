@@ -17,15 +17,19 @@ const SOURCES = {
   local: "Poste local",
 };
 const PAGE_SIZE = 50;
+const RUNS_SHOWN = 20; // collectes affichées dans l'historique
+const REFRESH_MS = 60 * 1000; // la page cherche de nouveaux résultats chaque minute
 
 const numberFormat = new Intl.NumberFormat("fr-FR");
 const percentFormat = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 });
 const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short" });
 const monthFormat = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
-const dayFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "UTC" });
+const periodFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 const shortDateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
 
 const state = {
+  version: null,
+  runs: [],
   rows: [],
   timeGroups: [],
   filters: { weekday: "", timeGroup: "", borough: "", minTrips: 1, query: "", zoneId: null },
@@ -159,7 +163,7 @@ function renderTiles(rows, runs) {
     {
       label: "Collectes d'Airflow",
       value: numberFormat.format(runs.length),
-      detail: lastRun ? `dernière le ${shortDateFormat.format(new Date(lastRun.last_dag_run))}` : "la première est à venir",
+      detail: lastRun ? `dernière le ${shortDateFormat.format(new Date(lastRun.collected_at))}` : "la première est à venir",
     },
   ];
   $("#tiles").replaceChildren(
@@ -287,45 +291,54 @@ function renderTable(rows) {
   }
 }
 
-function renderRuns(runs) {
-  $("#runs tbody").replaceChildren(
-    ...[...runs].reverse().map((run) =>
-      el("tr", {},
-        el("td", {}, run.day ? `Journée du ${dayFormat.format(new Date(`${run.day}T00:00:00Z`))}` : "Temps réel"),
-        el("td", {}, shortDateFormat.format(new Date(run.last_dag_run))),
-        el("td", {}, SOURCES[run.source] || run.source),
-        el("td", { className: "num" }, numberFormat.format(run.dag_runs)),
-        el("td", { className: "num" }, numberFormat.format(run.rides.citibike || 0)),
-        el("td", { className: "num" }, numberFormat.format(run.rides.taxi || 0))
-      )
-    )
-  );
+const ridesOf = (run) => (run.rides.citibike || 0) + (run.rides.taxi || 0);
+
+function renderRuns(runs, initial) {
+  let total = initial ? ridesOf(initial) : 0;
+  const rows = runs.map((run) => {
+    total += ridesOf(run);
+    // Les dates rejouées n'ont pas de fuseau : elles sont lues et affichées telles quelles
+    const period = periodFormat.formatRange(new Date(`${run.start}Z`), new Date(`${run.end}Z`));
+    return el("tr", {},
+      el("td", {}, period),
+      el("td", {}, shortDateFormat.format(new Date(run.collected_at))),
+      el("td", {}, SOURCES[run.source] || run.source),
+      el("td", { className: "num" }, numberFormat.format(run.rides.citibike || 0)),
+      el("td", { className: "num" }, numberFormat.format(run.rides.taxi || 0)),
+      el("td", { className: "num" }, numberFormat.format(total))
+    );
+  });
+  $("#runs tbody").replaceChildren(...rows.reverse().slice(0, RUNS_SHOWN));
+  $("#runs-note").textContent = runs.length > RUNS_SHOWN ? `Les ${RUNS_SHOWN} dernières collectes sur ${numberFormat.format(runs.length)}.` : "";
   $("#runs-section").hidden = runs.length === 0;
 }
 
-function render(runs) {
+function render() {
   const rows = filteredRows();
-  renderTiles(rows, runs);
+  renderTiles(rows, state.runs);
   renderChart();
   renderTable(rows);
 }
 
-function setupControls(runs) {
-  const timeGroupSelect = $("#filters [name=timeGroup]");
-  state.timeGroups.forEach((code, index) => {
-    timeGroupSelect.append(el("option", { value: String(index) }, TIME_GROUP_LABELS[code] || code));
-  });
+/** Ajoute les choix encore absents d'une liste : de nouvelles données peuvent en apporter. */
+function addOptions(select, options) {
+  const known = new Set([...select.options].map((option) => option.value));
+  for (const [value, label] of options) if (!known.has(value)) select.append(el("option", { value }, label));
+}
 
-  const boroughSelect = $("#filters [name=borough]");
+function updateChoices() {
+  addOptions($("#filters [name=timeGroup]"), state.timeGroups.map((code, index) => [String(index), TIME_GROUP_LABELS[code] || code]));
   const boroughs = [...new Set(state.rows.map((row) => row.startBorough))].sort((a, b) => a.localeCompare(b, "fr"));
-  for (const borough of boroughs) boroughSelect.append(el("option", { value: borough }, borough));
+  addOptions($("#filters [name=borough]"), boroughs.map((borough) => [borough, borough]));
+}
 
+function setupControls() {
   $("#filters").addEventListener("input", (event) => {
     const { name, value } = event.target;
     state.filters[name] = name === "minTrips" ? Number(value) : value;
     if (name === "query") state.filters.zoneId = null; // une recherche remplace la zone choisie sur la carte
     state.limit = PAGE_SIZE;
-    render(runs);
+    render();
   });
   $("#filters").addEventListener("submit", (event) => event.preventDefault());
 
@@ -333,65 +346,51 @@ function setupControls(runs) {
     th.querySelector("button").addEventListener("click", () => {
       const key = th.dataset.sort;
       state.sort = { key, direction: state.sort.key === key ? -state.sort.direction : 1 };
-      render(runs);
+      render();
     });
   }
 
   $("#more").addEventListener("click", () => {
     state.limit += PAGE_SIZE;
-    render(runs);
+    render();
   });
 }
 
-async function main() {
+/** Affiche les résultats, au chargement puis à chaque nouvelle collecte. Les filtres choisis sont gardés. */
+function show(data, zones) {
   const status = $("#status");
-  let data;
-  let zones;
-  try {
-    const [resultsResponse, zonesResponse] = await Promise.all([fetch("data/results.json"), fetch("data/zones.json")]);
-    if (!resultsResponse.ok || !zonesResponse.ok) throw new Error("HTTP");
-    [data, zones] = await Promise.all([resultsResponse.json(), zonesResponse.json()]);
-  } catch (error) {
-    status.textContent = "Impossible de charger les résultats. Rechargez la page dans quelques instants.";
-    return;
-  }
-
-  $("#generated").textContent = `Page générée le ${dateFormat.format(new Date(data.generated_at))}.`;
   const { runs, initial } = data;
-  renderRuns(runs);
-
-  if (runs.length === 0 && !initial) {
-    status.textContent =
-      "Aucune collecte n'a encore été publiée. La prochaine collecte automatique alimentera cette page.";
-    return;
-  }
-
+  const isUpdate = state.version !== null;
+  state.version = data.generated_at;
+  state.runs = runs;
   state.timeGroups = data.time_groups;
   state.rows = buildRows(data, zones);
-  const parts = [];
-  if (initial) {
-    const rides = (initial.rides.citibike || 0) + (initial.rides.taxi || 0);
-    parts.push(`Données initiales : ${numberFormat.format(rides)} trajets de ${monthFormat.format(new Date(`${initial.month}-01T00:00:00Z`))}`);
-  }
-  if (runs.length > 0) {
-    const last = dateFormat.format(new Date(runs[runs.length - 1].last_dag_run));
-    parts.push(`${plural(runs.length, "collecte", "collectes")} d'Airflow, dont la dernière le ${last}`);
-  } else {
-    parts.push("les collectes d'Airflow les compléteront");
-  }
-  const period = parts.join(" ; ");
 
-  if (state.rows.length === 0) {
-    status.textContent =
-      `${period}. Aucun trajet n'a encore été observé à la fois en taxi et en Citi Bike pour un même ` +
-      "trajet, jour et tranche horaire : les prochaines collectes compléteront la comparaison.";
+  $("#generated").textContent = `Page générée le ${dateFormat.format(new Date(data.generated_at))}.`;
+  renderRuns(runs, initial);
+
+  if (runs.length === 0 && !initial) {
+    status.textContent = "Aucune collecte n'a encore été publiée. Cette page se mettra à jour dès la prochaine.";
     return;
   }
 
-  status.textContent = `${period}.`;
+  const total = [initial, ...runs].reduce((sum, run) => sum + (run ? ridesOf(run) : 0), 0);
+  const last = runs.length ? `, dont la dernière le ${dateFormat.format(new Date(runs[runs.length - 1].collected_at))}` : "";
+  const collected = runs.length ? `${plural(runs.length, "collecte", "collectes")} d'Airflow${last}` : "première collecte d'Airflow à venir";
+  status.replaceChildren(
+    isUpdate ? el("strong", {}, "Nouveaux résultats. ") : "",
+    `${numberFormat.format(total)} trajets, ${collected}. `
+  );
+
+  if (state.rows.length === 0) {
+    status.append("Aucun trajet n'a encore été observé à la fois en taxi et en Citi Bike : les prochaines collectes compléteront la comparaison.");
+    return;
+  }
+
+  status.append(el("a", { href: "#results-title" }, "Voir les résultats"));
   $("#results").hidden = false;
-  setupControls(runs);
-  render(runs);
+  updateChoices();
+  render();
 
   // Utilisé par la carte (map.js) pour relier une zone à ses comparaisons
   const involves = (id) => (row) => row.start === id || row.end === id;
@@ -406,10 +405,51 @@ async function main() {
       form.elements.query.value = (zones[id] || [""])[0];
       state.filters = { weekday: "", timeGroup: "", borough: "", minTrips: 1, query: form.elements.query.value, zoneId: id };
       state.limit = PAGE_SIZE;
-      render(runs);
+      render();
       $("#table-title").scrollIntoView({ block: "start" });
     },
   };
+  document.dispatchEvent(new Event("nyc-results"));
+}
+
+async function fetchJson(url, options) {
+  const response = await fetch(url, options);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+// version.json est toujours relu sur le serveur. results.json, plus lourd, n'est chargé que s'il a
+// changé : la version dans son adresse empêche le navigateur de resservir une ancienne copie.
+const fetchVersion = async () => (await fetchJson(`data/version.json?t=${Date.now()}`, { cache: "no-store" })).generated_at;
+
+async function main() {
+  let zones;
+  try {
+    const version = await fetchVersion();
+    const [data, names] = await Promise.all([fetchJson(`data/results.json?v=${version}`), fetchJson("data/zones.json")]);
+    zones = names;
+    setupControls();
+    show(data, zones);
+  } catch (error) {
+    $("#status").textContent = "Impossible de charger les résultats. Rechargez la page dans quelques instants.";
+    throw error;
+  }
+
+  let checking = false;
+  async function refresh() {
+    if (checking || document.hidden) return;
+    checking = true;
+    try {
+      const version = await fetchVersion();
+      if (version !== state.version) show(await fetchJson(`data/results.json?v=${version}`), zones);
+    } catch {
+      // Réseau coupé ou publication en cours : nouvel essai à la minute suivante
+    } finally {
+      checking = false;
+    }
+  }
+  setInterval(refresh, REFRESH_MS);
+  document.addEventListener("visibilitychange", refresh); // retour sur l'onglet
 }
 
 main();

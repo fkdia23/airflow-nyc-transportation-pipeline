@@ -92,6 +92,8 @@ services:
     environment:
       # Mois de 2019 a importer, par exemple "01 02 03 11". Vide : le mois en cours et ses voisins
       - TAXI_MONTHS=${TAXI_MONTHS:-}
+    volumes:
+      - taxi_data:/var/lib/postgresql/data
     ports:
       - "5433:5432"
 
@@ -113,6 +115,8 @@ services:
   citibike_db:
     build:
       context: ./services/citibike_db
+    volumes:
+      - citibike_data:/var/lib/postgresql/data
     ports:
       - "5434:5432"
 
@@ -166,3 +170,5 @@ services:
 volumes:
   logs:
   s3:
+  taxi_data:
+  citibike_data:

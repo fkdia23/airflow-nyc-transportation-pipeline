@@ -24,20 +24,22 @@ dag = DAG(
 )
 
 
-def _requested_day(dag_run):
-    """Return the day to collect at once, from a run triggered with {"day": "2026-12-17"}.
+def _requested_period(dag_run):
+    """Return the period to collect at once, or None for the last quarter hour.
 
-    Scheduled runs have no such configuration: they collect the last quarter hour.
+    Scheduled runs have no period. scripts/collect.sh triggers runs with a configuration such as
+    {"start": "2026-12-18T00:00:00", "end": "2026-12-18T10:55:00"}.
     """
-    return (dag_run.conf or {}).get("day")
+    conf = dag_run.conf or {}
+    return (conf["start"], conf["end"]) if "start" in conf else None
 
 
 def _download_citi_bike_data(ts_nodash, dag_run, **_):
     citibike_conn = BaseHook.get_connection(conn_id="citibike")
 
-    day = _requested_day(dag_run)
-    period = f"day/{day}" if day else "recent/minute/15"
-    url = f"http://{citibike_conn.host}:{citibike_conn.port}/{period}"
+    period = _requested_period(dag_run)
+    path = "period/{}/{}".format(*period) if period else "recent/minute/15"
+    url = f"http://{citibike_conn.host}:{citibike_conn.port}/{path}"
     response = requests.get(
         url, auth=HTTPBasicAuth(citibike_conn.login, citibike_conn.password)
     )
@@ -64,12 +66,12 @@ def _download_taxi_data(dag_run, **_):
     response = requests.get(url)
     files = response.json()
 
-    # The file of a whole day (taxi_fileserver/get_day.sh) is only read by the run that asks for it
-    day = _requested_day(dag_run)
-    if day:
-        filenames = [f"day-{day}.csv"]
+    # The file of a period (taxi_fileserver/get_period.sh) is only read by the run that asks for it
+    period = _requested_period(dag_run)
+    if period:
+        filenames = ["period-{}-{}.csv".format(*period).replace(":", "")]
     else:
-        filenames = [f["name"] for f in files if not f["name"].startswith("day-")]
+        filenames = [f["name"] for f in files if not f["name"].startswith("period-")]
 
     exported_files = []
     for filename in filenames:
@@ -80,7 +82,7 @@ def _download_taxi_data(dag_run, **_):
                 string_data=response.text,
                 key=s3_key,
                 bucket_name="datalake",
-                replace=bool(day),
+                replace=bool(period),
             )
             print(f"Uploaded {s3_key} to MinIO.")
             exported_files.append(s3_key)
@@ -124,6 +126,16 @@ def get_minio_object(
 
 
 def transform_citi_bike_data(df):
+    columns = [
+        "tripduration",
+        "starttime",
+        "start_location_id",
+        "stoptime",
+        "end_location_id",
+    ]
+    if df.empty:  # no ride ended during the period, which happens at night
+        return pd.DataFrame(columns=columns)
+
     # Map citi bike lat,lon coordinates to taxi zone ids
     taxi_zones = geopandas.read_file(
         "zip+https://d37ci6vzurychx.cloudfront.net/misc/taxi_zones.zip!taxi_zones/taxi_zones.shp"
@@ -147,15 +159,7 @@ def transform_citi_bike_data(df):
     ).rename(columns={"LocationID": "start_location_id"})
     end_zones = geopandas.sjoin(end_gdf, taxi_zones, how="left", op="within")
     df_with_zones["end_location_id"] = end_zones["LocationID"]
-    return df_with_zones[
-        [
-            "tripduration",
-            "starttime",
-            "start_location_id",
-            "stoptime",
-            "end_location_id",
-        ]
-    ]
+    return df_with_zones[columns]
 
 
 def write_minio_object(

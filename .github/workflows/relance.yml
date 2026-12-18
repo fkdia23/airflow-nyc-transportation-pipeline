@@ -1,0 +1,27 @@
+# Les collectes se déclenchent l'une après l'autre (collect.yml). Chaque jour, ce contrôle relance la
+# cadence si elle s'est interrompue, par exemple après une panne de GitHub.
+name: Vérifier la cadence des collectes
+
+on:
+  schedule:
+    - cron: "43 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  relancer:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          actives=$(gh run list --workflow collect.yml --branch main --limit 20 --json status --jq '[.[] | select(.status != "completed")] | length')
+          if [ "${actives}" -gt 0 ]; then
+            echo "Une collecte est déjà en cours ou programmée."
+          else
+            gh workflow run collect.yml --ref main
+            echo "Cadence relancée."
+          fi
