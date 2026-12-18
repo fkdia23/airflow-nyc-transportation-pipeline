@@ -21,12 +21,13 @@ const PAGE_SIZE = 50;
 const numberFormat = new Intl.NumberFormat("fr-FR");
 const percentFormat = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 });
 const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short" });
+const monthFormat = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
 const shortDateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
 
 const state = {
   rows: [],
   timeGroups: [],
-  filters: { weekday: "", timeGroup: "", borough: "", minTrips: 1, query: "" },
+  filters: { weekday: "", timeGroup: "", borough: "", minTrips: 1, query: "", zoneId: null },
   sort: { key: "start", direction: 1 },
   limit: PAGE_SIZE,
 };
@@ -95,7 +96,7 @@ function buildRows(data, zones) {
 }
 
 function filteredRows({ ignoreTimeGroup = false } = {}) {
-  const { weekday, timeGroup, borough, minTrips, query } = state.filters;
+  const { weekday, timeGroup, borough, minTrips, query, zoneId } = state.filters;
   const needle = normalize(query.trim());
   return state.rows.filter((row) =>
     (weekday === "" || row.weekday === Number(weekday)) &&
@@ -103,6 +104,7 @@ function filteredRows({ ignoreTimeGroup = false } = {}) {
     (borough === "" || row.startBorough === borough) &&
     row.bikeTrips >= minTrips &&
     row.taxiTrips >= minTrips &&
+    (zoneId === null || row.start === zoneId || row.end === zoneId) &&
     (needle === "" || row.search.includes(needle))
   );
 }
@@ -154,9 +156,9 @@ function renderTiles(rows, runs) {
       detail: `${numberFormat.format(bikeTrips)} Citi Bike · ${numberFormat.format(taxiTrips)} taxi`,
     },
     {
-      label: "Collectes",
+      label: "Collectes d'Airflow",
       value: numberFormat.format(runs.length),
-      detail: lastRun ? `dernière le ${shortDateFormat.format(new Date(lastRun.last_dag_run))}` : "",
+      detail: lastRun ? `dernière le ${shortDateFormat.format(new Date(lastRun.last_dag_run))}` : "la première est à venir",
     },
   ];
   $("#tiles").replaceChildren(
@@ -320,6 +322,7 @@ function setupControls(runs) {
   $("#filters").addEventListener("input", (event) => {
     const { name, value } = event.target;
     state.filters[name] = name === "minTrips" ? Number(value) : value;
+    if (name === "query") state.filters.zoneId = null; // une recherche remplace la zone choisie sur la carte
     state.limit = PAGE_SIZE;
     render(runs);
   });
@@ -353,10 +356,10 @@ async function main() {
   }
 
   $("#generated").textContent = `Page générée le ${dateFormat.format(new Date(data.generated_at))}.`;
-  const runs = data.runs;
+  const { runs, initial } = data;
   renderRuns(runs);
 
-  if (runs.length === 0) {
+  if (runs.length === 0 && !initial) {
     status.textContent =
       "Aucune collecte n'a encore été publiée. La prochaine collecte automatique alimentera cette page.";
     return;
@@ -364,9 +367,18 @@ async function main() {
 
   state.timeGroups = data.time_groups;
   state.rows = buildRows(data, zones);
-  const first = new Date(runs[0].first_dag_run);
-  const last = new Date(runs[runs.length - 1].last_dag_run);
-  const period = `${plural(runs.length, "collecte", "collectes")}, du ${dateFormat.format(first)} au ${dateFormat.format(last)}`;
+  const parts = [];
+  if (initial) {
+    const rides = (initial.rides.citibike || 0) + (initial.rides.taxi || 0);
+    parts.push(`Données initiales : ${numberFormat.format(rides)} trajets de ${monthFormat.format(new Date(`${initial.month}-01T00:00:00Z`))}`);
+  }
+  if (runs.length > 0) {
+    const last = dateFormat.format(new Date(runs[runs.length - 1].last_dag_run));
+    parts.push(`${plural(runs.length, "collecte", "collectes")} d'Airflow, dont la dernière le ${last}`);
+  } else {
+    parts.push("les collectes d'Airflow les compléteront");
+  }
+  const period = parts.join(" ; ");
 
   if (state.rows.length === 0) {
     status.textContent =
@@ -375,7 +387,7 @@ async function main() {
     return;
   }
 
-  status.textContent = `Résultats de ${period}.`;
+  status.textContent = `${period}.`;
   $("#results").hidden = false;
   setupControls(runs);
   render(runs);
@@ -383,12 +395,15 @@ async function main() {
   // Utilisé par la carte (map.js) pour relier une zone à ses comparaisons
   const involves = (id) => (row) => row.start === id || row.end === id;
   window.nycResults = {
-    count: (id) => state.rows.filter(involves(id)).length,
+    summary: (id) => {
+      const rows = state.rows.filter(involves(id));
+      return { count: rows.length, bikeWins: rows.filter((row) => row.winner === "bike").length };
+    },
     show: (id) => {
       const form = $("#filters");
       form.reset();
       form.elements.query.value = (zones[id] || [""])[0];
-      state.filters = { weekday: "", timeGroup: "", borough: "", minTrips: 1, query: form.elements.query.value };
+      state.filters = { weekday: "", timeGroup: "", borough: "", minTrips: 1, query: form.elements.query.value, zoneId: id };
       state.limit = PAGE_SIZE;
       render(runs);
       $("#table-title").scrollIntoView({ block: "start" });

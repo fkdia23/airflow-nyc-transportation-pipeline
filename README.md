@@ -169,6 +169,33 @@ La base taxi importe le mois en cours de 2019 et ses deux voisins, car la source
 les trajets de la date du jour. Pour une démonstration qui dure plusieurs semaines, la variable
 `TAXI_MONTHS` fixe la liste des mois, par exemple `TAXI_MONTHS="01 02 03 11" docker compose up -d`.
 
+### Tester la collecte et la page
+
+La page seule s'affiche en quelques secondes, sans Docker, grâce aux données initiales de
+`results/` :
+
+```bash
+make site_preview   # puis ouvrir http://localhost:8000
+```
+
+Pour tester toute la chaîne, dont [scripts/collect.sh](scripts/collect.sh), sans attendre une heure :
+
+```bash
+TAXI_MONTHS="$(date +%m)" make demo_up  # un seul mois de taxis à importer
+make demo_wait                          # attend la fin des imports
+make demo_trigger                       # lance le DAG tout de suite
+make demo_collect MINUTES=3             # collect.sh pendant 3 minutes
+make demo_export                        # écrit results/<date>.json
+make site_preview
+```
+
+`collect.sh` ne collecte rien lui-même : il attend, pendant que le DAG tourne tous les quarts
+d'heure, et affiche le nombre de trajets chargés. `make demo_trigger` évite d'attendre le prochain
+quart d'heure, mais relit des trajets que l'exécution suivante peut charger de nouveau : supprimer
+ensuite le fichier `results/<date>.json` de cet essai, sans le publier.
+
+Sous Windows, lancer ces commandes dans **Git Bash** : dans PowerShell, `bash` désigne WSL.
+
 ## Lancer le projet dans GitHub Codespaces
 
 Le dossier [.devcontainer/](.devcontainer/devcontainer.json) décrit un Codespace prêt à l'emploi :
@@ -180,7 +207,7 @@ Docker, Python et une machine de 4 cœurs et 16 Go de mémoire, la plus petite q
    ```bash
    make demo_up                  # construit et démarre les douze services
    make demo_wait                # attend la fin des imports, environ 15 minutes
-   make demo_collect MINUTES=120 # laisse le DAG collecter et affiche l'avancement
+   make demo_collect             # laisse le DAG collecter pendant une heure
    make demo_export              # écrit les trajets collectés dans results/
    make site_preview             # aperçu de la page publiée sur le port 8000
    ```
@@ -198,20 +225,25 @@ projet occupe environ 12 Go : supprimer le Codespace une fois la collecte export
 ## Résultats publiés : GitHub Actions et GitHub Pages
 
 La [page de résultats](https://fkdia23.github.io/airflow-nyc-transportation-pipeline/) est statique :
-GitHub Pages ne peut pas faire tourner Airflow. Deux workflows l'alimentent.
+GitHub Pages ne peut pas faire tourner Airflow. Elle affiche d'abord des **données initiales**, puis
+deux workflows la complètent.
 
-- **[collect.yml](.github/workflows/collect.yml) :** trois fois par semaine, ou à la demande depuis
+- **[results/initial-2019-11.json](results/initial-2019-11.json) :** un mois complet, novembre 2019,
+  calculé en moins d'une minute par [scripts/build_initial_data.py](scripts/build_initial_data.py).
+  Le script lit les mêmes fichiers publics que les sources simulées et applique les règles du
+  pipeline, sans passer par Airflow. La page a donc des résultats sans attendre une collecte.
+- **[collect.yml](.github/workflows/collect.yml) :** cinq fois par semaine, ou à la demande depuis
   l'onglet **Actions**, une machine GitHub de 4 processeurs et 16 Go démarre les douze services,
-  laisse le DAG collecter pendant 4 heures, exporte les trajets dans `results/`, enregistre ce
-  fichier dans le dépôt, puis lance la publication. Les créneaux sont choisis pour couvrir des
-  tranches horaires différentes.
+  laisse le DAG collecter pendant une heure, exporte les trajets dans `results/`, enregistre ce
+  fichier dans le dépôt, puis lance la publication. Chaque créneau couvre une tranche
+  horaire différente.
 - **[pages.yml](.github/workflows/pages.yml) :** assemble la page avec
   [scripts/build_site.py](scripts/build_site.py) et la publie. Il se lance aussi à chaque
   modification de `site/` ou de `results/` sur `main`.
 
-Chaque fichier de `results/` correspond à une collecte : pour chaque mode, trajet, jour et tranche
-horaire, il garde le nombre de trajets et la somme des durées. La page additionne toutes les
-collectes avant de calculer les moyennes, qui restent donc exactes. Par rapport à la page Flask,
+Chaque autre fichier de `results/` correspond à une collecte. Pour chaque mode, trajet, jour et tranche
+horaire, il garde le nombre de trajets et la somme des durées. La page additionne tous les
+fichiers avant de calculer les moyennes, qui restent donc exactes. Par rapport à la page Flask,
 deux choix diffèrent :
 
 - **Trajets écartés :** les trajets de moins d'une minute ou de plus de trois heures ne sont pas
@@ -249,8 +281,8 @@ ligne de comparaison.
   deux voisins (voir [Lancer le projet en local](#lancer-le-projet-en-local)).
 - **Couverture géographique :** la comparaison ne concerne que les 96 zones qui contiennent une
   station Citi Bike en 2019.
-- **Portée des moyennes :** elles reposent sur un échantillon et sur les seuls trajets collectés
-  depuis le démarrage. Elles illustrent la mécanique du pipeline et ne constituent pas une étude de
+- **Portée des moyennes :** elles reposent sur un échantillon et, sur la page Flask, sur les seuls
+  trajets collectés depuis le démarrage. Elles illustrent la mécanique du pipeline et ne constituent pas une étude de
   mobilité.
 - **Versions anciennes :** Airflow 2.0.0 et Python 3.7 et 3.8 sont conservés pour rester fidèle au
   livre. Ce projet n'est pas destiné à la production.
@@ -279,8 +311,8 @@ Plusieurs ressources utilisées par le code d'origine ont changé ou disparu.
 ├── .github/workflows/            # Collecte automatisée et publication sur GitHub Pages
 ├── dags/nyc_dag.py               # Définition du pipeline
 ├── docs/                         # Schémas et carte de ce README
-├── results/                      # Trajets exportés, un fichier par collecte
-├── scripts/                      # Attente des imports, collecte, export, assemblage de la page
+├── results/                      # Données initiales, puis un fichier par collecte
+├── scripts/                      # Données initiales, collecte, export, assemblage de la page
 ├── site/                         # Page de résultats publiée sur GitHub Pages
 ├── services/
 │   ├── airflow/                  # Image Airflow et dépendances
