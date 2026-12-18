@@ -212,6 +212,8 @@ td.num { white-space: nowrap; }
 }
 
 /* Carte interactive (map.js) */
+/* La carte ouvre la page : peu d'espace sous l'en-tête */
+main > section:first-child, main > section:first-child > h2 { margin-top: 0; }
 .map > img { display: block; width: 100%; height: auto; }
 .map-ready { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px 28px; align-items: start; }
 .map-frame { position: relative; overflow: hidden; border: 1px solid var(--hairline); border-radius: 8px; }

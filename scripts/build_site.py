@@ -2,8 +2,9 @@
 """Assemble la page publiée sur GitHub Pages dans le dossier _site/.
 
 - copie la page (site/) et les schémas de docs/ ;
-- additionne toutes les collectes de results/*.json : pour chaque trajet, jour et tranche
-  horaire, la moyenne de chaque mode est la somme des durées divisée par le nombre de trajets ;
+- additionne les données initiales et toutes les collectes de results/*.json : pour chaque trajet,
+  jour et tranche horaire, la moyenne de chaque mode est la somme des durées divisée par le nombre
+  de trajets ;
 - écrit _site/data/results.json, que la page charge. Seules les combinaisons observées à la fois
   en taxi et en Citi Bike y figurent, comme sur la page Flask d'origine.
 
@@ -72,6 +73,10 @@ def run_summary(run):
     }
 
 
+def initial_summary(run):
+    return {"month": run["month"], "rides": {mode: info["rides_kept"] for mode, info in run["modes"].items()}}
+
+
 def main():
     if OUTPUT.exists():
         shutil.rmtree(OUTPUT)
@@ -84,10 +89,14 @@ def main():
 
     runs = load_runs()
     compared, unmatched = aggregate(runs)
+    # Les données initiales (scripts/build_initial_data.py) ne viennent pas d'une collecte d'Airflow
+    initial = next((run for run in runs if run["source"] == "initial"), None)
+    collections = [run for run in runs if run["source"] != "initial"]
     data = {
         "generated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "time_groups": TIME_GROUPS,
-        "runs": [run_summary(run) for run in runs],
+        "initial": initial_summary(initial) if initial else None,
+        "runs": [run_summary(run) for run in collections],
         "unmatched": unmatched,
         "columns": ["start_location_id", "end_location_id", "weekday", "time_group",
                     "citibike_trips", "citibike_seconds", "taxi_trips", "taxi_seconds"],
@@ -97,7 +106,8 @@ def main():
         json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8"
     )
 
-    print(f"Site assemblé dans {OUTPUT.relative_to(ROOT)} : {len(runs)} collecte(s), "
+    print(f"Site assemblé dans {OUTPUT.relative_to(ROOT)} : {len(collections)} collecte(s), "
+          f"{'avec' if initial else 'sans'} données initiales, "
           f"{len(compared)} combinaisons comparées")
 
 

@@ -161,10 +161,14 @@
         html("p", "note", `${boroughLabel(zone.borough)} · ${stationText(count)}`),
         html("p", "", count ? "Zone couverte par la comparaison." : "Zone hors de la comparaison : seuls des taxis y sont observés.")
       );
-      const compared = window.nycResults ? window.nycResults.count(id) : 0;
-      if (compared > 0) {
-        const label = `Voir ses ${compared > 1 ? `${compared} comparaisons` : "résultats"} dans le tableau`;
-        panel.append(button("", label, () => window.nycResults.show(id)));
+      const results = window.nycResults ? window.nycResults.summary(id) : { count: 0 };
+      if (results.count > 0) {
+        const format = new Intl.NumberFormat("fr-FR");
+        const share = Math.round((results.bikeWins / results.count) * 100);
+        panel.append(
+          html("p", "", `Citi Bike y est plus rapide que le taxi dans ${share} % des ${format.format(results.count)} comparaisons.`),
+          button("", "Voir le détail dans le tableau", () => window.nycResults.show(id))
+        );
       }
       if (zoom) fit(indexes, 7);
     }

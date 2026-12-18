@@ -70,19 +70,24 @@ def list_members():
     return members
 
 
-def read_member(member):
-    """Compte les départs par station dans un CSV : {id: {(nom, latitude, longitude): nombre}}."""
+def read_rows(member):
+    """Lit un CSV mensuel de l'archive et renvoie les lignes de l'échantillon du projet."""
     name, offset, compressed_size = member
     header = fetch(CITIBIKE_URL, offset, offset + 29)
     start = offset + 30 + int.from_bytes(header[26:28], "little") + int.from_bytes(header[28:30], "little")
     text = zlib.decompress(fetch(CITIBIKE_URL, start, start + compressed_size - 1), -zlib.MAX_WBITS)
 
-    stations = collections.defaultdict(collections.Counter)
     for number, line in enumerate(io.BytesIO(text), start=1):
         # Mêmes règles que postgres-init.sh : awk 'NF == 15 && NR % 8 == 0', puis grep -v NULL
         if number % 8 or line.count(b",") != 14 or b"NULL" in line:
             continue
-        row = next(csv.reader([line.decode("utf-8")]))
+        yield next(csv.reader([line.decode("utf-8")]))
+
+
+def read_member(member):
+    """Compte les départs par station dans un CSV : {id: {(nom, latitude, longitude): nombre}}."""
+    stations = collections.defaultdict(collections.Counter)
+    for row in read_rows(member):
         station_id, station_name, lat, lon = row[3:7]
         if not (station_id and lat and lon):
             continue  # valeur absente dans le fichier, NULL dans PostgreSQL

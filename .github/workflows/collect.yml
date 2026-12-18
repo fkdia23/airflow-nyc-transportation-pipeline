@@ -1,24 +1,27 @@
 # Fait tourner tout le projet sur une machine GitHub (4 processeurs, 16 Go de mémoire) pendant
-# quelques heures, exporte les trajets collectés dans results/, puis republie la page.
+# environ une heure, exporte les trajets collectés dans results/, puis republie la page.
 #
 # Les sources rejouent les trajets de 2019 à l'heure UTC de la machine : une collecte lancée à
 # 11 h UTC récupère les trajets terminés à 11 h, heure de New York. Les créneaux ci-dessous
-# couvrent donc des tranches horaires différentes. Le jour de la semaine des trajets d'origine
+# couvrent donc chacun une tranche horaire. Les données initiales (results/initial-2019-11.json)
+# couvrent déjà un mois complet : ces collectes les complètent. Le jour de la semaine des trajets d'origine
 # est décalé de deux jours en 2026 : un mardi 2026 rejoue un dimanche 2019.
 name: Collecter les trajets et publier
 
 on:
   schedule:
     # La collecte commence 5 à 10 minutes après le lancement, plus tard si GitHub est chargé
-    - cron: "0 6 * * 2"   # mardi, de 6 h à 10 h environ : 22 h - 8 h et 8 h - 11 h
-    - cron: "0 11 * * 4"  # jeudi, de 11 h à 15 h environ : 11 h - 16 h
-    - cron: "0 17 * * 6"  # samedi, de 17 h à 21 h environ : 16 h - 19 h et 19 h - 22 h
+    - cron: "17 8 * * 1"   # lundi : 8 h - 11 h
+    - cron: "17 12 * * 2"  # mardi : 11 h - 16 h
+    - cron: "17 16 * * 4"  # jeudi : 16 h - 19 h
+    - cron: "17 19 * * 5"  # vendredi : 19 h - 22 h
+    - cron: "17 22 * * 6"  # samedi : 22 h - 8 h
   workflow_dispatch:
     inputs:
       minutes:
         description: "Durée de la collecte, en minutes (300 au plus)"
         required: true
-        default: "240"
+        default: "60"
 
 concurrency:
   group: collect
@@ -32,7 +35,7 @@ jobs:
     permissions:
       contents: write
     env:
-      MINUTES: ${{ inputs.minutes || '240' }}
+      MINUTES: ${{ inputs.minutes || '60' }}
     steps:
       - uses: actions/checkout@v7
 

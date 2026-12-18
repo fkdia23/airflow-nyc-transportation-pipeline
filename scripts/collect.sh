@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Laisse le DAG collecter pendant N minutes et affiche toutes les 15 minutes le nombre de trajets
 # chargés dans la base de résultats.
-# Usage : scripts/collect.sh [durée en minutes, 240 par défaut, 300 au plus]
+# Les sources rejouent 2019 en temps réel : une heure de trajets demande une heure de collecte.
+# Usage : scripts/collect.sh [durée en minutes, 60 par défaut, 300 au plus]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-minutes=${1:-240}
+minutes=${1:-60}
 if ! [[ "${minutes}" =~ ^[0-9]+$ ]] || [ "${minutes}" -lt 1 ] || [ "${minutes}" -gt 300 ]; then
   echo "Durée invalide : ${minutes}. Indiquez un nombre de minutes entre 1 et 300." >&2
   exit 1

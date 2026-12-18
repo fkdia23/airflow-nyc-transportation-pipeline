@@ -17,8 +17,7 @@
       <p class="lead">
         Un pipeline Airflow collecte toutes les 15 minutes des trajets de taxis jaunes et de vélos
         Citi Bike, les situe dans les zones de taxi de la ville et compare les temps moyens entre
-        deux zones, selon le jour et la tranche horaire. Cette page publie les résultats des
-        collectes.
+        deux zones, selon le jour et la tranche horaire.
       </p>
       <p class="links">
         <a href="https://github.com/fkdia23/airflow-nyc-transportation-pipeline">Code source sur GitHub</a>
@@ -28,6 +27,24 @@
   </header>
 
   <main class="wrap">
+    <section aria-labelledby="coverage-title">
+      <h2 id="coverage-title">Les zones couvertes par la comparaison</h2>
+      <p class="prose">
+        Les taxis circulent dans 263 zones, mais seules 96 contiennent une station Citi Bike : la
+        comparaison porte sur les trajets entre ces 96 zones. Choisissez une zone pour savoir si le
+        vélo y bat le taxi.
+      </p>
+      <figure class="card">
+        <!-- L'image fixe est remplacée par la carte interactive (map.js) -->
+        <div class="map" data-map>
+          <img src="img/couverture-zones.png" width="1690" height="1300" loading="lazy"
+               alt="Carte des zones de taxi de New York, avec les stations Citi Bike. 96 zones sur 263 contiennent une station : 58 sur 69 à Manhattan, 29 sur 61 à Brooklyn, 9 sur 69 dans le Queens et aucune dans le Bronx, à Staten Island ou à Newark.">
+        </div>
+        <figcaption class="note">Zones de taxi de la TLC et stations Citi Bike observées dans
+          l'échantillon de 2019.</figcaption>
+      </figure>
+    </section>
+
     <p id="status" class="status" role="status">Chargement des résultats…</p>
 
     <section aria-labelledby="results-title" id="results" hidden>
@@ -110,38 +127,22 @@
       </div>
     </section>
 
-    <section aria-labelledby="coverage-title">
-      <h2 id="coverage-title">Les zones couvertes par la comparaison</h2>
-      <p class="prose">
-        Les taxis circulent dans 263 zones, mais seules 96 contiennent une station Citi Bike. La
-        comparaison ne peut donc porter que sur les trajets entre ces 96 zones : 58 à Manhattan,
-        29 à Brooklyn et 9 dans le Queens. Survolez la carte pour lire le nom des zones et des
-        stations, zoomez, ou choisissez une zone.
-      </p>
-      <figure class="card">
-        <!-- L'image fixe est remplacée par la carte interactive (map.js) -->
-        <div class="map" data-map>
-          <img src="img/couverture-zones.png" width="1690" height="1300" loading="lazy"
-               alt="Carte des zones de taxi de New York, avec les stations Citi Bike. 96 zones sur 263 contiennent une station : 58 sur 69 à Manhattan, 29 sur 61 à Brooklyn, 9 sur 69 dans le Queens et aucune dans le Bronx, à Staten Island ou à Newark.">
-        </div>
-        <figcaption class="note">Zones de taxi de la TLC et stations Citi Bike observées dans
-          l'échantillon de 2019.</figcaption>
-      </figure>
-    </section>
-
     <section aria-labelledby="how-title">
       <h2 id="how-title">D'où viennent ces chiffres</h2>
       <ol class="steps">
+        <li><strong>Données initiales.</strong> Un script a calculé un mois complet, novembre 2019,
+          directement à partir des fichiers publics et avec les règles du pipeline. La page a donc
+          des résultats sans attendre les collectes d'Airflow.</li>
         <li><strong>Simulation du temps réel.</strong> Deux sources rejouent des trajets réels de 2019
           comme s'ils venaient de se terminer : un serveur de fichiers pour les taxis, une API
           Flask pour Citi Bike.</li>
         <li><strong>Pipeline Airflow.</strong> Toutes les 15 minutes, le DAG collecte les nouveaux
           trajets, les dépose dans un data lake MinIO, calcule les durées et les zones, puis les
           charge dans PostgreSQL.</li>
-        <li><strong>Collecte automatisée.</strong> Plusieurs fois par semaine, GitHub Actions lance les
-          douze services Docker pendant quelques heures, exporte les trajets collectés et
+        <li><strong>Collecte automatisée.</strong> Cinq fois par semaine, GitHub Actions lance les
+          douze services Docker pendant environ une heure, exporte les trajets collectés et
           republie cette page. Une collecte peut aussi être lancée à la main dans GitHub Codespaces.</li>
-        <li><strong>Comparaison.</strong> Les collectes sont additionnées. Pour chaque trajet entre
+        <li><strong>Comparaison.</strong> Les données initiales et les collectes sont additionnées. Pour chaque trajet entre
           deux zones, chaque jour et chaque tranche horaire, la page compare le temps moyen des
           deux modes, lorsque les deux ont été observés.</li>
       </ol>
@@ -181,11 +182,10 @@
       <h2 id="limits-title">À lire avant d'interpréter</h2>
       <ul class="limits">
         <li><strong>Démonstration, pas étude de mobilité.</strong> Les moyennes reposent sur un
-          échantillon d'environ un trajet sur huit, et sur les seules heures pendant lesquelles le
-          pipeline a tourné. Une moyenne calculée sur un ou deux trajets reste fragile : le filtre
+          échantillon d'environ un trajet sur huit, pris surtout en novembre 2019. Une moyenne calculée sur un ou deux trajets reste fragile : le filtre
           « Trajets minimum par mode » permet de les écarter.</li>
-        <li><strong>Données de 2019.</strong> Les trajets sont ceux de 2019, rejoués à la même date
-          de l'année en cours. Le jour affiché est celui du trajet d'origine, et les tranches
+        <li><strong>Données de 2019.</strong> Les trajets sont ceux de 2019. Pendant une collecte, ils
+          sont rejoués à la même date de l'année en cours. Le jour affiché est celui du trajet d'origine, et les tranches
           horaires suivent l'heure locale de New York.</li>
         <li><strong>Durées aberrantes écartées.</strong> Les trajets de moins d'une minute ou de
           plus de trois heures ne sont pas comptés.</li>
