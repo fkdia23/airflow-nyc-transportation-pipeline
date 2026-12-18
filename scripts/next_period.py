@@ -19,6 +19,8 @@ MAX_PERIOD = timedelta(days=28)
 
 def next_period(now, covered):
     """Renvoie (début, fin) en dates de 2019, ou None. covered : périodes déjà collectées."""
+    if (now.month, now.day) == (2, 29):  # absent de 2019
+        now = now.replace(day=28, hour=23, minute=59)
     end = now.replace(year=DATA_YEAR, second=0, microsecond=0)
     ends = [period_end for period_start, period_end in covered if period_start <= end]
     start = max(ends) if ends else end.replace(hour=0, minute=0)
