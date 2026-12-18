@@ -9,8 +9,8 @@ deadline=$(( $(date +%s) + timeout_minutes * 60 ))
 
 for service in taxi_db citibike_db; do
   echo "Attente de l'import de ${service}..."
-  # L'image officielle PostgreSQL écrit cette ligne une fois les scripts d'initialisation terminés
-  until docker compose logs "${service}" 2>/dev/null | grep -q "PostgreSQL init process complete"; do
+  # Pendant l'import, l'image PostgreSQL n'accepte pas encore les connexions réseau
+  until docker compose exec -T "${service}" pg_isready -q -h localhost -U postgres 2>/dev/null; do
     container=$(docker compose ps -aq "${service}")
     status=$(docker inspect -f '{{.State.Status}}' "${container}" 2>/dev/null || echo "absent")
     if [ "${status}" = "exited" ] || [ "${status}" = "absent" ]; then
@@ -23,7 +23,7 @@ for service in taxi_db citibike_db; do
       docker compose logs --tail 20 "${service}"
       exit 1
     fi
-    sleep 10
+    sleep 5
   done
   echo "${service} est prêt."
 done

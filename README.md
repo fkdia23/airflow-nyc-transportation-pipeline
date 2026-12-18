@@ -160,14 +160,16 @@ docker compose start   # relance les conteneurs existants
 docker compose down -v # supprime les conteneurs et toutes les données
 ```
 
-Un simple `docker compose down` supprime aussi les données importées, car elles se trouvent dans
-des volumes anonymes : elles seront téléchargées de nouveau au prochain démarrage. Si Docker Desktop
-est quitté, seuls `webserver` et `scheduler` repartent seuls. Les autres se relancent avec
+Les trajets importés se trouvent dans deux volumes, `taxi_data` et `citibike_data`. Un simple
+`docker compose down` les garde, mais supprime les résultats d'Airflow et le data lake. Si Docker
+Desktop est quitté, seuls `webserver` et `scheduler` repartent seuls. Les autres se relancent avec
 `docker compose start`.
 
 La base taxi importe le mois en cours de 2019 et ses deux voisins, car la source taxi ne publie que
-les trajets de la date du jour. Pour une démonstration qui dure plusieurs semaines, la variable
-`TAXI_MONTHS` fixe la liste des mois, par exemple `TAXI_MONTHS="01 02 03 11" docker compose up -d`.
+les trajets de la date du jour. L'import n'a lieu qu'une fois, au premier démarrage. Deux mois plus
+tard, les trajets du moment manqueront donc : `docker compose down -v` puis `docker compose up -d`
+les importe. La variable `TAXI_MONTHS` fixe la liste des mois, par exemple
+`TAXI_MONTHS="01 02 03 11" docker compose up -d`.
 
 ### Tester la collecte et la page
 
@@ -183,20 +185,24 @@ Pour tester toute la chaîne avec Airflow :
 ```bash
 make demo_up        # construit et démarre les douze services
 make demo_wait      # attend la fin des imports, de 5 à 15 minutes
-make demo_collect   # collecte la journée d'hier et l'exporte dans results/
+make demo_collect   # collecte les trajets terminés depuis la dernière collecte
 make site_preview   # affiche la page avec cette collecte
 ```
 
-`make demo_collect` lance [scripts/collect.sh](scripts/collect.sh), qui connaît deux modes :
+`make demo_collect` lance [scripts/collect.sh](scripts/collect.sh), qui peut être relancé autant de
+fois que voulu. La collecte est incrémentale :
 
-| Commande | Ce que fait le DAG | Durée |
-|---|---|---|
-| `make demo_collect` | Une seule exécution charge toute la journée d'hier | Environ une minute |
-| `make demo_collect MINUTES=60` | Il collecte en temps réel, un quart d'heure à la fois | La durée demandée, 300 minutes au plus |
+1. [scripts/next_period.py](scripts/next_period.py) lit dans `results/` où la dernière collecte s'est
+   arrêtée. La nouvelle période va de ce moment jusqu'à maintenant.
+2. Une seule exécution du DAG charge cette période, avec une configuration comme
+   `{"start": "2026-12-18T00:00:00", "end": "2026-12-18T10:55:00"}`. Les sources la fournissent par
+   `/period/<début>/<fin>` pour l'API Citi Bike, et par `get_period.sh` pour les fichiers taxi.
+3. [scripts/export_results.py](scripts/export_results.py) ajoute un fichier à `results/`. Les fichiers
+   précédents ne changent pas.
 
-Le premier mode lance le DAG avec la configuration `{"day": "2026-12-17"}`. Les deux sources savent
-fournir une journée entière : `/day/<date>` pour l'API Citi Bike, et `get_day.sh` pour les fichiers
-taxi. Dans les deux modes, le script s'arrête en erreur si Airflow ne démarre pas ou ne charge rien.
+Le script s'arrête en erreur si Airflow ne démarre pas ou si une tâche échoue. La période manquée est
+alors reprise par la collecte suivante. Sans collecte depuis plus de 28 jours, il se limite aux
+28 derniers, seuls couverts par l'import des taxis.
 
 Sous Windows, lancer ces commandes dans **Git Bash** : dans PowerShell, `bash` désigne WSL.
 
@@ -211,7 +217,7 @@ Docker, Python et une machine de 4 cœurs et 16 Go de mémoire, la plus petite q
    ```bash
    make demo_up        # construit et démarre les douze services
    make demo_wait      # attend la fin des imports, de 5 à 15 minutes
-   make demo_collect   # collecte la journée d'hier et l'exporte dans results/
+   make demo_collect   # collecte les trajets terminés depuis la dernière collecte
    make site_preview   # aperçu de la page publiée sur le port 8000
    ```
 
@@ -221,42 +227,61 @@ Docker, Python et une machine de 4 cœurs et 16 Go de mémoire, la plus petite q
    GitHub Pages se met à jour automatiquement.
 
 Un compte GitHub gratuit dispose de 120 heures-cœurs de Codespaces par mois, soit 30 heures sur
-cette machine, et de 15 Go de stockage. Le Codespace s'arrête après 30 minutes d'inactivité par
-défaut : pour une longue collecte, allonger ce délai dans les paramètres Codespaces de GitHub. Le
-projet occupe environ 12 Go : supprimer le Codespace une fois la collecte exportée.
+cette machine, et de 15 Go de stockage. Le projet occupe environ 12 Go : supprimer le Codespace une
+fois la collecte exportée.
 
 ## Résultats publiés : GitHub Actions et GitHub Pages
 
 La [page de résultats](https://fkdia23.github.io/airflow-nyc-transportation-pipeline/) est statique :
-GitHub Pages ne peut pas faire tourner Airflow. Elle affiche d'abord des **données initiales**, puis
-deux workflows la complètent.
+GitHub Pages ne peut pas faire tourner Airflow. Elle part de **données initiales**, puis chaque
+collecte ajoute les trajets terminés depuis la précédente : les résultats grandissent avec le temps.
 
 - **[results/initial-2019-11.json](results/initial-2019-11.json) :** un mois complet, novembre 2019,
   calculé en moins d'une minute par [scripts/build_initial_data.py](scripts/build_initial_data.py).
   Le script lit les mêmes fichiers publics que les sources simulées et applique les règles du
   pipeline, sans passer par Airflow. La page a donc des résultats sans attendre une collecte.
-- **[collect.yml](.github/workflows/collect.yml) :** chaque jour, ou à la demande depuis l'onglet
-  **Actions**, une machine GitHub de 4 processeurs et 16 Go démarre les douze services, fait
-  collecter à Airflow la journée de la veille, enregistre les trajets dans `results/`, puis lance la
-  publication. L'ensemble prend environ cinq minutes.
+- **[collect.yml](.github/workflows/collect.yml) :** une machine GitHub de 4 processeurs et 16 Go
+  démarre les douze services, fait collecter à Airflow les nouveaux trajets, les enregistre dans
+  `results/`, publie la page, puis **programme la collecte suivante**.
+- **[relance.yml](.github/workflows/relance.yml) :** vérifie une fois par jour que la chaîne n'est pas
+  interrompue, et la relance si besoin.
 - **[pages.yml](.github/workflows/pages.yml) :** assemble la page avec
   [scripts/build_site.py](scripts/build_site.py) et la publie. Il se lance aussi à chaque
   modification de `site/` ou de `results/` sur `main`.
 
-Chaque autre fichier de `results/` correspond à une collecte. Pour chaque mode, trajet, jour et
-tranche horaire, il garde le nombre de trajets et la somme des durées. La page additionne les
-fichiers avant de calculer les moyennes, qui restent donc exactes. Aucun trajet n'est compté deux
-fois : le fichier d'une journée porte la date de 2019, et remplace les collectes en temps réel du
-même jour. Par rapport à la page Flask, deux choix diffèrent :
+### Une collecte déclenche la suivante
+
+```text
+maintenant → 30 min → 1 h → 2 h → 3 h 30 → 3 h 30 → ...
+```
+
+- **Attente sans machine :** chaque délai est celui d'un
+  [environnement](https://docs.github.com/fr/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+  du dépôt, de `attente-30min` à `attente-3h30`. GitHub retient la collecte pendant ce temps, sans
+  occuper de machine. Les délais se règlent dans **Settings**, puis **Environments**.
+- **Gros import une fois par mois :** les deux bases sources sont gardées dans le cache de GitHub
+  Actions. Les collectes du mois les reprennent au lieu de tout télécharger et importer.
+- **Page à jour toute seule :** une page ouverte cherche de nouveaux résultats chaque minute, et les
+  affiche sans être rechargée.
+
+Pour lancer une collecte tout de suite : onglet **Actions**, workflow **Collecter les trajets et
+publier**, bouton **Run workflow**. La cadence repart alors de 30 minutes. Pour tout arrêter :
+désactiver ce workflow et **Vérifier la cadence des collectes** dans le même onglet, avec le menu
+**…** puis **Disable workflow**, et annuler la collecte en attente.
+
+### Ce que contiennent les fichiers de résultats
+
+Chaque fichier de `results/` porte la période de 2019 qu'il couvre, et les périodes se suivent sans
+se recouvrir : aucun trajet n'est compté deux fois. Pour chaque mode, trajet, jour et tranche
+horaire, il garde le nombre de trajets et la somme des durées. La page additionne les fichiers avant
+de calculer les moyennes, qui restent donc exactes. Par rapport à la page Flask, deux choix
+diffèrent :
 
 - **Trajets écartés :** les trajets de moins d'une minute ou de plus de trois heures ne sont pas
   comptés.
 - **Jour de la semaine :** c'est celui du trajet d'origine en 2019, et non celui de la date
   rejouée. Le 18 décembre 2019 était un mercredi, le 18 décembre 2026 est un vendredi : le trafic
   observé est celui d'un mercredi.
-
-Pour lancer une collecte à la main : onglet **Actions**, workflow **Collecter les trajets et
-publier**, bouton **Run workflow**. Laisser la durée vide pour collecter la journée d'hier.
 
 ## État du projet
 

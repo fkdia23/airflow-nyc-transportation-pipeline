@@ -107,10 +107,10 @@ def main():
         }
 
     export = {
-        "run_id": f"initial-{MONTH}",
         "source": "initial",
-        "month": MONTH,
-        "exported_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "start": f"{FIRST_DAY}T00:00:00",
+        "end": f"{END}T00:00:00",
+        "collected_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "filters": {"min_seconds": MIN_SECONDS, "max_seconds": MAX_SECONDS},
         "modes": modes,
         "columns": ["mode", "start_location_id", "end_location_id", "weekday", "time_group",

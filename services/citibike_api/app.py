@@ -1,5 +1,5 @@
 import os
-from datetime import date
+from datetime import date, datetime
 
 import psycopg2
 import psycopg2.extras
@@ -48,23 +48,25 @@ def get_recent_rides(period: str, amount: int):
     )
 
 
-@app.route("/day/<day>", methods=["GET"])
+@app.route("/period/<start>/<end>", methods=["GET"])
 @auth.login_required
-def get_day_rides(day: str):
+def get_period_rides(start: str, end: str):
     """
-    Return every ride that ended on one day, replayed in the year of that day
-    :param day: the replayed day, such as 2026-12-17
+    Return the rides that ended during a period, replayed in the year of its start
+    :param start: first moment of the period, such as 2026-12-18T00:00:00
+    :param end: end of the period, excluded, such as 2026-12-18T10:55:00
     """
     try:
-        year_offset = date.fromisoformat(day).year - int("2019")
+        year_offset = datetime.fromisoformat(start).year - int("2019")
+        datetime.fromisoformat(end)
     except ValueError:
-        return Response("Day must be a date such as 2026-12-17!", status=422)
+        return Response("Dates must look like 2026-12-18T10:55:00!", status=422)
 
     return jsonify(
         fetch_rides(
             year_offset,
-            f"""stoptime >= DATE '{day}' - interval '{year_offset} YEARS'
-            AND stoptime < DATE '{day}' + interval '1 day' - interval '{year_offset} YEARS'""",
+            f"""stoptime >= TIMESTAMP '{start}' - interval '{year_offset} YEARS'
+            AND stoptime < TIMESTAMP '{end}' - interval '{year_offset} YEARS'""",
         )
     )
 

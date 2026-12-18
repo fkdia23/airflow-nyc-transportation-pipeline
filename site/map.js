@@ -172,6 +172,7 @@
       }
       if (zoom) fit(indexes, 7);
     }
+    document.addEventListener("nyc-results", () => { if (search.value) select(Number(search.value)); });
     search.addEventListener("change", () => select(Number(search.value), { zoom: search.value !== "" }));
 
     /* ===== Info-bulle ===== */

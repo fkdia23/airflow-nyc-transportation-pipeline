@@ -40,9 +40,6 @@ build_all: build_citibike build_taxi build_airflow build_nyc_transportation_api 
 
 # ======================== Demo: collect rides, export them and build the published page ========================
 
-# Vide : la journée d'hier d'un coup. Sinon, durée d'une collecte en temps réel, en minutes
-MINUTES ?=
-
 .PHONY: demo_up
 demo_up: ## Build and start the twelve services (first start: 5 to 15 minutes of imports)
 	docker compose up -d --build
@@ -52,12 +49,8 @@ demo_wait: ## Wait until the taxi and Citi Bike databases are imported
 	bash scripts/wait_for_sources.sh
 
 .PHONY: demo_collect
-demo_collect: ## Collect yesterday at once and export it (or MINUTES=60 to collect in real time)
-	bash scripts/collect.sh $(MINUTES)
-
-.PHONY: demo_export
-demo_export: ## Export the rides of a real-time collection again to results/<run>.json
-	python3 scripts/export_results.py
+demo_collect: ## Collect every ride since the last collection and export it to results/
+	bash scripts/collect.sh
 
 .PHONY: site
 site: ## Build the published page in _site/ from site/ and results/
