@@ -1,5 +1,3 @@
-version: '3.7'
-
 # ====================================== AIRFLOW ENVIRONMENT VARIABLES =======================================
 x-environment: &airflow_environment
   - AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION=False

@@ -15,7 +15,7 @@
       <p class="kicker">Projet d'apprentissage · Apache Airflow · Docker Compose</p>
       <h1>Taxi ou Citi Bike : lequel est le plus rapide à New York ?</h1>
       <p class="lead">
-        Un pipeline Airflow collecte toutes les 15 minutes des trajets de taxis jaunes et de vélos
+        Un pipeline Airflow collecte des trajets de taxis jaunes et de vélos
         Citi Bike, les situe dans les zones de taxi de la ville et compare les temps moyens entre
         deux zones, selon le jour et la tranche horaire.
       </p>
@@ -136,11 +136,11 @@
         <li><strong>Simulation du temps réel.</strong> Deux sources rejouent des trajets réels de 2019
           comme s'ils venaient de se terminer : un serveur de fichiers pour les taxis, une API
           Flask pour Citi Bike.</li>
-        <li><strong>Pipeline Airflow.</strong> Toutes les 15 minutes, le DAG collecte les nouveaux
-          trajets, les dépose dans un data lake MinIO, calcule les durées et les zones, puis les
+        <li><strong>Pipeline Airflow.</strong> Toutes les 15 minutes, ou pour une journée entière à
+          la demande, le DAG collecte les trajets, les dépose dans un data lake MinIO, calcule les durées et les zones, puis les
           charge dans PostgreSQL.</li>
-        <li><strong>Collecte automatisée.</strong> Cinq fois par semaine, GitHub Actions lance les
-          douze services Docker pendant environ une heure, exporte les trajets collectés et
+        <li><strong>Collecte automatisée.</strong> Chaque jour, GitHub Actions démarre les douze
+          services Docker, fait collecter à Airflow la journée de la veille, exporte les trajets et
           republie cette page. Une collecte peut aussi être lancée à la main dans GitHub Codespaces.</li>
         <li><strong>Comparaison.</strong> Les données initiales et les collectes sont additionnées. Pour chaque trajet entre
           deux zones, chaque jour et chaque tranche horaire, la page compare le temps moyen des
@@ -165,8 +165,8 @@
         <table id="runs">
           <thead>
             <tr>
-              <th scope="col">Début</th>
-              <th scope="col">Fin</th>
+              <th scope="col">Trajets rejoués</th>
+              <th scope="col">Collectés le</th>
               <th scope="col">Lancée depuis</th>
               <th scope="col" class="num">Exécutions du DAG</th>
               <th scope="col" class="num">Trajets Citi Bike</th>

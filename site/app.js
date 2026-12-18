@@ -22,6 +22,7 @@ const numberFormat = new Intl.NumberFormat("fr-FR");
 const percentFormat = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 });
 const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short" });
 const monthFormat = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
+const dayFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "UTC" });
 const shortDateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
 
 const state = {
@@ -290,7 +291,7 @@ function renderRuns(runs) {
   $("#runs tbody").replaceChildren(
     ...[...runs].reverse().map((run) =>
       el("tr", {},
-        el("td", {}, shortDateFormat.format(new Date(run.first_dag_run))),
+        el("td", {}, run.day ? `Journée du ${dayFormat.format(new Date(`${run.day}T00:00:00Z`))}` : "Temps réel"),
         el("td", {}, shortDateFormat.format(new Date(run.last_dag_run))),
         el("td", {}, SOURCES[run.source] || run.source),
         el("td", { className: "num" }, numberFormat.format(run.dag_runs)),

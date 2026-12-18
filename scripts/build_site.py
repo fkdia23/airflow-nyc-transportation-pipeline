@@ -30,10 +30,22 @@ DOCS_IMAGES = [
 
 
 def load_runs():
-    runs = []
-    for path in sorted(RESULTS_DIR.glob("*.json")):
-        runs.append(json.loads(path.read_text(encoding="utf-8")))
-    return runs
+    """Renvoie les données initiales, ou None, et les collectes dans l'ordre chronologique.
+
+    Un trajet ne doit compter qu'une fois : une journée entière remplace donc les collectes en
+    temps réel du même jour, et les données initiales remplacent les collectes de leur mois.
+    """
+    runs = [json.loads(path.read_text(encoding="utf-8")) for path in RESULTS_DIR.glob("*.json")]
+    initial = next((run for run in runs if run["source"] == "initial"), None)
+    days = {run["day"][5:] for run in runs if run.get("day")}
+
+    def is_counted_elsewhere(run):
+        day = run["day"][5:] if run.get("day") else run["first_dag_run"][5:10]  # mois et jour
+        in_initial_month = initial is not None and day[:2] == initial["month"][5:]
+        return in_initial_month or (not run.get("day") and day in days)
+
+    collections = [run for run in runs if run is not initial and not is_counted_elsewhere(run)]
+    return initial, sorted(collections, key=lambda run: run["last_dag_run"])
 
 
 def aggregate(runs):
@@ -64,6 +76,7 @@ def aggregate(runs):
 def run_summary(run):
     return {
         "run_id": run["run_id"],
+        "day": run.get("day"),
         "source": run["source"],
         "first_dag_run": run["first_dag_run"],
         "last_dag_run": run["last_dag_run"],
@@ -87,11 +100,9 @@ def main():
     for name in DOCS_IMAGES:
         shutil.copy2(ROOT / "docs" / name, images / name)
 
-    runs = load_runs()
-    compared, unmatched = aggregate(runs)
     # Les données initiales (scripts/build_initial_data.py) ne viennent pas d'une collecte d'Airflow
-    initial = next((run for run in runs if run["source"] == "initial"), None)
-    collections = [run for run in runs if run["source"] != "initial"]
+    initial, collections = load_runs()
+    compared, unmatched = aggregate(collections + ([initial] if initial else []))
     data = {
         "generated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "time_groups": TIME_GROUPS,

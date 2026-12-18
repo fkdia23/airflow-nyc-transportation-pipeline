@@ -38,16 +38,46 @@ def get_recent_rides(period: str, amount: int):
     if period not in ("minute", "hour", "day"):
         return Response("Period can only be 'minute', 'hour', or 'day'!", status=422)
 
+    year_offset = date.today().year - int("2019")
+    return jsonify(
+        fetch_rides(
+            year_offset,
+            f"""stoptime + interval '{year_offset} YEARS' <= NOW()
+            AND stoptime + interval '{year_offset} YEARS' >= NOW() - interval '{amount} {period}s'""",
+        )
+    )
+
+
+@app.route("/day/<day>", methods=["GET"])
+@auth.login_required
+def get_day_rides(day: str):
+    """
+    Return every ride that ended on one day, replayed in the year of that day
+    :param day: the replayed day, such as 2026-12-17
+    """
+    try:
+        year_offset = date.fromisoformat(day).year - int("2019")
+    except ValueError:
+        return Response("Day must be a date such as 2026-12-17!", status=422)
+
+    return jsonify(
+        fetch_rides(
+            year_offset,
+            f"""stoptime >= DATE '{day}' - interval '{year_offset} YEARS'
+            AND stoptime < DATE '{day}' + interval '1 day' - interval '{year_offset} YEARS'""",
+        )
+    )
+
+
+def fetch_rides(year_offset: int, condition: str):
+    """Return the rides matching an SQL condition, with their dates moved by year_offset years."""
     conn = psycopg2.connect(
         database=os.environ["POSTGRES_DATABASE"],
         user=os.environ["POSTGRES_USERNAME"],
         host=os.environ["POSTGRES_HOST"],
         password=os.environ["POSTGRES_PASSWORD"],
     )
- 
-
     cursor = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    year_offset = date.today().year - int("2019")
     cursor.execute(
         f"""SELECT
             tripduration,
@@ -62,11 +92,11 @@ def get_recent_rides(period: str, amount: int):
             end_station_latitude,
             end_station_longitude
             from tripdata
-            WHERE stoptime + interval '{year_offset} YEARS' <= NOW()
-            AND stoptime + interval '{year_offset} YEARS' >= NOW() - interval '{amount} {period}s';"""
+            WHERE {condition};"""
     )
     data = cursor.fetchall()
-    return jsonify(data)
+    conn.close()
+    return data
 
 
 if __name__ == "__main__":
