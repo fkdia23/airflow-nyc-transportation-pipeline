@@ -113,8 +113,8 @@ unique [docker-compose.yml](docker-compose.yml), dont dix permanents et deux d'i
 - **Initialisation dédiée :** deux conteneurs préparent Airflow et MinIO, puis s'arrêtent.
 - **Configuration commune :** l'ancre YAML `&airflow_environment` regroupe la configuration des
   services Airflow à un seul endroit.
-- **Développement sans reconstruction :** le scheduler monte le code et le réinstalle en mode
-  éditable avec `pip install -e` à chaque démarrage.
+- **Développement sans reconstruction :** le scheduler monte `dags/` et `src/`, et `PYTHONPATH` rend
+  le paquet `nyctransport` importable sans réinstallation.
 
 ## Lancer le projet en local
 
@@ -190,9 +190,12 @@ make site_preview
 ```
 
 `collect.sh` ne collecte rien lui-même : il attend, pendant que le DAG tourne tous les quarts
-d'heure, et affiche le nombre de trajets chargés. `make demo_trigger` évite d'attendre le prochain
-quart d'heure, mais relit des trajets que l'exécution suivante peut charger de nouveau : supprimer
-ensuite le fichier `results/<date>.json` de cet essai, sans le publier.
+d'heure, et affiche le nombre de trajets chargés. Il s'arrête en erreur si Airflow ne démarre pas,
+ou si rien n'est chargé après 25 minutes.
+
+`make demo_trigger` exporte un fichier taxi et lance le DAG, sans attendre le prochain quart d'heure.
+L'exécution suivante peut charger une partie des mêmes trajets : supprimer ensuite le fichier
+`results/<date>.json` de cet essai, sans le publier.
 
 Sous Windows, lancer ces commandes dans **Git Bash** : dans PowerShell, `bash` désigne WSL.
 
@@ -257,8 +260,10 @@ publier**, bouton **Run workflow**, puis indiquer une durée en minutes (300 au 
 
 ## État du projet
 
-Dernier essai réalisé le 5 novembre 2026. Cet essai s'est arrêté avant l'affichage de la première
-ligne de comparaison.
+Le 18 décembre 2026, sur une machine GitHub, les six tâches du DAG ont réussi dans la même exécution
+et chargé 401 trajets taxi et 72 trajets Citi Bike en 20 secondes environ. Le tableau décrit l'essai
+précédent, réalisé en local le 5 novembre 2026, qui s'est arrêté avant la première ligne de
+comparaison.
 
 | Vérification | Résultat |
 |---|---|
@@ -301,6 +306,7 @@ Plusieurs ressources utilisées par le code d'origine ont changé ou disparu.
 | Images MinIO | Les dépôts `minio/minio` et `minio/mc` sont introuvables sur Docker Hub | Les images `rancher/minio-minio` et `bitnamilegacy/minio-client` les remplacent |
 | Export taxi au démarrage | Une parenthèse en trop figurait dans la requête | Le script est corrigé |
 | Horaire du DAG | Il démarrait à la même minute que l'export taxi | Il tourne 5 minutes après |
+| Installation du code dans le scheduler | `pip install -e` écrivait dans `src/`, ce que Linux refuse à l'utilisateur `airflow` : le scheduler redémarrait en boucle | `PYTHONPATH` remplace l'installation |
 | Mois importés côté taxi | Une liste fixe de mois laissait la source vide le reste de l'année | Le mois en cours et ses voisins sont importés |
 
 ## Structure du dépôt

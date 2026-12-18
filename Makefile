@@ -60,6 +60,7 @@ demo_export: ## Export the collected rides to results/<run>.json
 
 .PHONY: demo_trigger
 demo_trigger: ## Run the DAG now instead of waiting for the next quarter hour (local tests only)
+	docker compose exec -T taxi_fileserver sh -c "exec /etc/periodic/15min/get_last_hour"
 	docker compose exec -T scheduler airflow dags trigger nyc_dag
 
 .PHONY: site
