@@ -1,5 +1,5 @@
 # Fait tourner tout le projet sur une machine GitHub (4 processeurs, 16 Go de mémoire), collecte la
-# journée de la veille avec Airflow, l'exporte dans results/, puis republie la page. Environ sept
+# journée de la veille avec Airflow, l'exporte dans results/, puis republie la page. Environ cinq
 # minutes, presque toutes consacrées à la construction des images et aux imports.
 #
 # Les sources rejouent 2019 : la journée du 17 décembre 2026 est celle du 17 décembre 2019.

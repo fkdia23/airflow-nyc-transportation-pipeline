@@ -178,24 +178,25 @@ La page seule s'affiche en quelques secondes, sans Docker, grâce aux données i
 make site_preview   # puis ouvrir http://localhost:8000
 ```
 
-Pour tester toute la chaîne, dont [scripts/collect.sh](scripts/collect.sh), sans attendre une heure :
+Pour tester toute la chaîne avec Airflow :
 
 ```bash
-TAXI_MONTHS="$(date +%m)" make demo_up  # un seul mois de taxis à importer
-make demo_wait                          # attend la fin des imports
-make demo_trigger                       # lance le DAG tout de suite
-make demo_collect MINUTES=3             # collect.sh pendant 3 minutes
-make demo_export                        # écrit results/<date>.json
-make site_preview
+make demo_up        # construit et démarre les douze services
+make demo_wait      # attend la fin des imports, de 5 à 15 minutes
+make demo_collect   # collecte la journée d'hier et l'exporte dans results/
+make site_preview   # affiche la page avec cette collecte
 ```
 
-`collect.sh` ne collecte rien lui-même : il attend, pendant que le DAG tourne tous les quarts
-d'heure, et affiche le nombre de trajets chargés. Il s'arrête en erreur si Airflow ne démarre pas,
-ou si rien n'est chargé après 25 minutes.
+`make demo_collect` lance [scripts/collect.sh](scripts/collect.sh), qui connaît deux modes :
 
-`make demo_trigger` exporte un fichier taxi et lance le DAG, sans attendre le prochain quart d'heure.
-L'exécution suivante peut charger une partie des mêmes trajets : supprimer ensuite le fichier
-`results/<date>.json` de cet essai, sans le publier.
+| Commande | Ce que fait le DAG | Durée |
+|---|---|---|
+| `make demo_collect` | Une seule exécution charge toute la journée d'hier | Environ une minute |
+| `make demo_collect MINUTES=60` | Il collecte en temps réel, un quart d'heure à la fois | La durée demandée, 300 minutes au plus |
+
+Le premier mode lance le DAG avec la configuration `{"day": "2026-12-17"}`. Les deux sources savent
+fournir une journée entière : `/day/<date>` pour l'API Citi Bike, et `get_day.sh` pour les fichiers
+taxi. Dans les deux modes, le script s'arrête en erreur si Airflow ne démarre pas ou ne charge rien.
 
 Sous Windows, lancer ces commandes dans **Git Bash** : dans PowerShell, `bash` désigne WSL.
 
@@ -208,11 +209,10 @@ Docker, Python et une machine de 4 cœurs et 16 Go de mémoire, la plus petite q
 2. Dans le terminal du Codespace :
 
    ```bash
-   make demo_up                  # construit et démarre les douze services
-   make demo_wait                # attend la fin des imports, environ 15 minutes
-   make demo_collect             # laisse le DAG collecter pendant une heure
-   make demo_export              # écrit les trajets collectés dans results/
-   make site_preview             # aperçu de la page publiée sur le port 8000
+   make demo_up        # construit et démarre les douze services
+   make demo_wait      # attend la fin des imports, de 5 à 15 minutes
+   make demo_collect   # collecte la journée d'hier et l'exporte dans results/
+   make site_preview   # aperçu de la page publiée sur le port 8000
    ```
 
 3. L'onglet **Ports** donne accès à Airflow (8080) et à la page Flask (8083). Ces adresses ne
@@ -235,19 +235,19 @@ deux workflows la complètent.
   calculé en moins d'une minute par [scripts/build_initial_data.py](scripts/build_initial_data.py).
   Le script lit les mêmes fichiers publics que les sources simulées et applique les règles du
   pipeline, sans passer par Airflow. La page a donc des résultats sans attendre une collecte.
-- **[collect.yml](.github/workflows/collect.yml) :** cinq fois par semaine, ou à la demande depuis
-  l'onglet **Actions**, une machine GitHub de 4 processeurs et 16 Go démarre les douze services,
-  laisse le DAG collecter pendant une heure, exporte les trajets dans `results/`, enregistre ce
-  fichier dans le dépôt, puis lance la publication. Chaque créneau couvre une tranche
-  horaire différente.
+- **[collect.yml](.github/workflows/collect.yml) :** chaque jour, ou à la demande depuis l'onglet
+  **Actions**, une machine GitHub de 4 processeurs et 16 Go démarre les douze services, fait
+  collecter à Airflow la journée de la veille, enregistre les trajets dans `results/`, puis lance la
+  publication. L'ensemble prend environ cinq minutes.
 - **[pages.yml](.github/workflows/pages.yml) :** assemble la page avec
   [scripts/build_site.py](scripts/build_site.py) et la publie. Il se lance aussi à chaque
   modification de `site/` ou de `results/` sur `main`.
 
-Chaque autre fichier de `results/` correspond à une collecte. Pour chaque mode, trajet, jour et tranche
-horaire, il garde le nombre de trajets et la somme des durées. La page additionne tous les
-fichiers avant de calculer les moyennes, qui restent donc exactes. Par rapport à la page Flask,
-deux choix diffèrent :
+Chaque autre fichier de `results/` correspond à une collecte. Pour chaque mode, trajet, jour et
+tranche horaire, il garde le nombre de trajets et la somme des durées. La page additionne les
+fichiers avant de calculer les moyennes, qui restent donc exactes. Aucun trajet n'est compté deux
+fois : le fichier d'une journée porte la date de 2019, et remplace les collectes en temps réel du
+même jour. Par rapport à la page Flask, deux choix diffèrent :
 
 - **Trajets écartés :** les trajets de moins d'une minute ou de plus de trois heures ne sont pas
   comptés.
@@ -256,7 +256,7 @@ deux choix diffèrent :
   observé est celui d'un mercredi.
 
 Pour lancer une collecte à la main : onglet **Actions**, workflow **Collecter les trajets et
-publier**, bouton **Run workflow**, puis indiquer une durée en minutes (300 au plus).
+publier**, bouton **Run workflow**. Laisser la durée vide pour collecter la journée d'hier.
 
 ## État du projet
 
