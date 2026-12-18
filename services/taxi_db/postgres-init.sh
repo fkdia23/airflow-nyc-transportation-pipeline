@@ -20,17 +20,24 @@ psql -v ON_ERROR_STOP=1 tlctriprecords <<-EOSQL
 EOSQL
 
 # Load data
-urls="
-https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2019-01.parquet
-https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2019-02.parquet
-https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2019-03.parquet
-https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2019-11.parquet
-"
+# taxi_fileserver only publishes the rides of today's date shifted back to 2019, so only the
+# current month is needed. The previous and next months cover the first hour of a month and a
+# collection that runs past midnight at the end of a month.
+# TAXI_MONTHS overrides this choice, for example TAXI_MONTHS="01 02 03 11".
+if [ -z "${TAXI_MONTHS:-}" ]; then
+  current_month=$(date +%-m)
+  TAXI_MONTHS=""
+  for delta in -1 0 1; do
+    month=$(( (current_month - 1 + delta + 12) % 12 + 1 ))
+    TAXI_MONTHS="${TAXI_MONTHS} $(printf '%02d' "${month}")"
+  done
+fi
 
 parquet=/tmp/tripdata.parquet
 csv=/tmp/tripdata.csv
 
-for url in ${urls}; do
+for month in ${TAXI_MONTHS}; do
+  url="https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2019-${month}.parquet"
   wget -q "${url}" -O "${parquet}"
 
   # Keep about 1 ride out of 8 to limit disk usage, as citibike_db does

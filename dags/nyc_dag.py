@@ -16,7 +16,9 @@ from requests.auth import HTTPBasicAuth
 
 dag = DAG(
     dag_id="nyc_dag",
-    schedule_interval="*/15 * * * *",
+    # 5 minutes after taxi_fileserver exports its CSV files (every quarter hour), so that the
+    # collection finds the new file once it is complete
+    schedule_interval="5-59/15 * * * *",
     start_date=airflow.utils.dates.days_ago(1),
     catchup=False,
 )
