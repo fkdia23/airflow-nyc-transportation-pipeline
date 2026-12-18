@@ -7,6 +7,7 @@
   <meta name="description" content="Résultats d'un pipeline Apache Airflow qui compare les temps de trajet en taxi et en Citi Bike entre les quartiers de New York, à partir de données de 2019 rejouées.">
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
+  <script src="map.js" defer></script>
 </head>
 <body>
   <header class="page-header">
@@ -85,7 +86,7 @@
 
       <div class="card">
         <div class="table-head">
-          <h3>Détail des combinaisons</h3>
+          <h3 id="table-title">Détail des combinaisons</h3>
           <p id="table-count" class="note"></p>
         </div>
         <div class="table-scroll">
@@ -114,15 +115,17 @@
       <p class="prose">
         Les taxis circulent dans 263 zones, mais seules 96 contiennent une station Citi Bike. La
         comparaison ne peut donc porter que sur les trajets entre ces 96 zones : 58 à Manhattan,
-        29 à Brooklyn et 9 dans le Queens.
+        29 à Brooklyn et 9 dans le Queens. Survolez la carte pour lire le nom des zones et des
+        stations, zoomez, ou choisissez une zone.
       </p>
-      <figure class="card figure">
-        <a href="img/couverture-zones.png">
+      <figure class="card">
+        <!-- L'image fixe est remplacée par la carte interactive (map.js) -->
+        <div class="map" data-map>
           <img src="img/couverture-zones.png" width="1690" height="1300" loading="lazy"
                alt="Carte des zones de taxi de New York, avec les stations Citi Bike. 96 zones sur 263 contiennent une station : 58 sur 69 à Manhattan, 29 sur 61 à Brooklyn, 9 sur 69 dans le Queens et aucune dans le Bronx, à Staten Island ou à Newark.">
-        </a>
-        <figcaption>Zones de taxi et stations Citi Bike observées dans l'échantillon de 2019.
-          Ouvrir la carte pour l'agrandir.</figcaption>
+        </div>
+        <figcaption class="note">Zones de taxi de la TLC et stations Citi Bike observées dans
+          l'échantillon de 2019.</figcaption>
       </figure>
     </section>
 
