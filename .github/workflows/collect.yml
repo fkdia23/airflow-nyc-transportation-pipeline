@@ -9,9 +9,10 @@ name: Collecter les trajets et publier
 
 on:
   schedule:
-    - cron: "0 6 * * 2"   # mardi, de 6 h 40 à 10 h 40 environ
-    - cron: "0 11 * * 4"  # jeudi, de 11 h 40 à 15 h 40 environ
-    - cron: "0 15 * * 6"  # samedi, de 15 h 40 à 19 h 40 environ
+    # La collecte commence 5 à 10 minutes après le lancement, plus tard si GitHub est chargé
+    - cron: "0 6 * * 2"   # mardi, de 6 h à 10 h environ : 22 h - 8 h et 8 h - 11 h
+    - cron: "0 11 * * 4"  # jeudi, de 11 h à 15 h environ : 11 h - 16 h
+    - cron: "0 17 * * 6"  # samedi, de 17 h à 21 h environ : 16 h - 19 h et 19 h - 22 h
   workflow_dispatch:
     inputs:
       minutes:
@@ -26,7 +27,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    # Construction et imports : 30 à 45 minutes, puis la collecte elle-même
+    # Construction et imports (environ 5 minutes lors du premier essai), puis la collecte
     timeout-minutes: 355
     permissions:
       contents: write
